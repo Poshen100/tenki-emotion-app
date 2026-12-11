@@ -1101,6 +1101,147 @@
   }
 
   // ═══════════════════════════════════════════════
+  // FBD 進場前的確認（founder 2026-12-11 的黃金法則）
+  // ═══════════════════════════════════════════════
+  // 方法論 §7 有七步，快訊是 **step 2**（§7 註解原文：那是「價格進入計畫好的
+  // 區域」的鈴聲，**不是 setup 本身**），進場是 step 4。中間 step 3 的結構確認
+  // 以前既沒有欄位也沒有畫面 —— 於是快訊正好在「動手還太早」的那一刻響，
+  // 而判定列只問 step 4 的那兩個出口。
+  //
+  // 語意正本：`domain/src/contracts/fbd-confirmation.ts`（本段是它的鏡射，
+  // 改動要同步）。
+  //
+  // 🔴 TENKI **不看價格**，所以這一欄跟 tradeResult／runner 帳本同一種東西：
+  //    他自己回報的事實。不得宣稱確認已經出現、不得說某個確認夠不夠、
+  //    不得替「沒確認就進場」打分。
+  var FBD_CONFIRMATIONS = ['acceptance', 'non_acceptance_protocol', 'not_yet_seen'];
+
+  /** 這一欄在紀錄上的欄位名。 */
+  var FBD_CONFIRMATION_FIELD = 'fbdConfirmation';
+
+  /**
+   * 確認那一題的三顆晶片。
+   *
+   * 🔴 用的是**他自己方法論的詞**，不是我改寫的白話。理由不是省事：
+   *    改寫等於 TENKI 在定義這個方法（那會變成教學與建議），
+   *    照抄等於讀回他的話。
+   *
+   * 🔴 **三顆都不得上語意色。**「還沒看到」不是失敗狀態 ——
+   *    配「不成立·我不做」正是方法論 §7 step 7（無觸發 → 不交易），
+   *    那是這個系統做對的樣子。把它染成警告色就是替他打分，
+   *    與 `v6/index.html` 判定鍵那條既有紅線同一條。
+   *
+   * ⚠️ 標籤裡**不得出現點數**（「+5 守住」）—— 偏移是逐商品的，
+   *    寫進共用文案就會對別的合約說謊。那個數字住在錨點行，
+   *    由 `nonAcceptanceThreshold()` 算，算不出來就不顯示。
+   */
+  var FBD_CONFIRMATION_CHIPS = [
+    { value: 'acceptance', label: 'Acceptance' },
+    { value: 'non_acceptance_protocol', label: '非接受確認' },
+    { value: 'not_yet_seen', label: '還沒看到' },
+  ];
+
+  /**
+   * 非接受確認要量的那條線：收復的低點 + 該商品的偏移點數。
+   *
+   * 🔴 **逐商品，而且不得推論。** 5 是 ES 的指數點數字（founder 原文
+   *    7223 → 7228，與 §3 模組 3 的 7405 + 5 = 7410 同一個做法）。
+   *    表裡沒有的商品就是**沒有已知偏移**，回 null、畫面不顯示 ——
+   *    不退回 5。那個退回值是 CLAUDE.md 的「量不到就填一個合理的預設值」
+   *    換一件衣服：錯合約上一個看起來很合理的門檻，交易者用眼睛看不出它是錯的。
+   */
+  var NON_ACCEPTANCE_OFFSET_POINTS = { ES: 5 };
+
+  /**
+   * 把 TradingView 形式的標的正規化成偏移表的鍵。
+   *
+   * 只處理連續合約後綴（`ES1!` → `ES`），因為那正是 founder 自己快訊的形式
+   * （§7 註解：「ES1! 關鍵價位 alert」）。⚠️ 必須維持這麼笨：多剝一層
+   * （交易所前綴、月份碼）就會開始把**不同合約映到同一個偏移**。
+   *
+   * @param {string} symbol 快訊帶來的標的
+   * @returns {string|null} 查表用的鍵，沒有標的就是 null
+   */
+  function offsetKeyForSymbol(symbol) {
+    if (typeof symbol !== 'string') return null;
+    var t = symbol.trim().toUpperCase();
+    if (t === '') return null;
+    return t.lastIndexOf('1!') === t.length - 2 ? t.slice(0, -2) : t;
+  }
+
+  /**
+   * 非接受門檻的價位。
+   *
+   * 這是**對兩個已知的東西做算術** —— 快訊帶來的錨點，加一個有文件依據的
+   * 常數。它不是市場觀測也不是預測：它說的是他自己的規則把線畫在哪，
+   * 完全沒說價格在不在那裡。
+   *
+   * ⚠️ 協定的另外一半是「在其上方**維持幾分鐘**」。那一半刻意不在這裡，
+   *    而且**不得做成倒數或秒數**：§7 第 7 條已經拒絕過把等待做成數字
+   *    （「等於把拆掉的計時器從另一個方向裝回去」），而 §6 第 6 條有逼出
+   *    那個決定的實測 —— 11 秒判定被打成紀律 0%，而 §2.2 把失敗迅速列為
+   *    **最高品質**的 FBD。維持是他看到並回報的事，不是 TENKI 數的拍子。
+   *
+   * @param {number|null} anchorPrice 快訊帶來的關鍵低點
+   * @param {string|null} symbol 快訊帶來的標的
+   * @returns {number|null} 門檻價位，算不出來就是 null
+   */
+  function nonAcceptanceThreshold(anchorPrice, symbol) {
+    if (typeof anchorPrice !== 'number' || !isFinite(anchorPrice)) return null;
+    var key = offsetKeyForSymbol(symbol);
+    if (key === null) return null;
+    var offset = NON_ACCEPTANCE_OFFSET_POINTS[key];
+    if (typeof offset !== 'number') return null;
+    return anchorPrice + offset;
+  }
+
+  /**
+   * 這一筆帶得了確認嗎。
+   *
+   * 🔴 **兩個判定出口都帶得了** —— 這點與 runner 帳本不同，而且是承重的：
+   *    問題問在判定列上、兩顆按鈕按下去**之前**，所以「不做」那一筆也有答案。
+   *    只收進場那一半的話，存下來的紀錄就只剩他動手的那些 ——
+   *    那是把選樣偏差寫進 schema，而且會刪掉方法論做對時的那個配對。
+   *    未判定就離開沒有答案可言（面板在問題被答之前就關了）。
+   *
+   * @param {Object} rec 統一 store 裡的一筆
+   * @returns {boolean}
+   */
+  function allowsFbdConfirmation(rec) {
+    return !!rec && (rec.outcomeTag === 'judged_entered' || rec.outcomeTag === 'judged_stood_down');
+  }
+
+  /**
+   * 這個值在畫面上怎麼說。讀回用的字跟晶片上的字是**同一份**。
+   *
+   * @param {string} value 該欄的值
+   * @returns {string|null} 畫面上的字，認不得就是 null
+   */
+  function fbdConfirmationLabel(value) {
+    for (var i = 0; i < FBD_CONFIRMATION_CHIPS.length; i += 1) {
+      if (FBD_CONFIRMATION_CHIPS[i].value === value) return FBD_CONFIRMATION_CHIPS[i].label;
+    }
+    return null;
+  }
+
+  /**
+   * 從一筆紀錄上讀出確認，只留本契約認得的值。
+   *
+   * 沒回報、與認不出來，兩者都回 null —— 呼叫端分不出來，而且不需要分：
+   * 兩種情況下都沒有一個本契約說得出口的答案。
+   * 🔴 **不得補一個 `not_yet_seen`。**「他沒告訴我們」寫成「他說還沒看到」
+   *    之後，這一欄就開始替他回答，而它存在的唯一理由是那句話是他說的。
+   *
+   * @param {Object} rec 統一 store 裡的一筆
+   * @returns {string|null}
+   */
+  function readFbdConfirmation(rec) {
+    if (!rec) return null;
+    var v = rec[FBD_CONFIRMATION_FIELD];
+    return FBD_CONFIRMATIONS.indexOf(v) === -1 ? null : v;
+  }
+
+  // ═══════════════════════════════════════════════
   // 裝置回報 —— 關於決策**唯一**離開裝置的東西
   // ═══════════════════════════════════════════════
   // 🔴 送出去的是**一個整數**（今天還有幾筆在等結果），沒有標的、沒有判定、
@@ -1250,6 +1391,15 @@
     runnerLedgerConflict: runnerLedgerConflict,
     runnerLedgerPatch: runnerLedgerPatch,
     runnerLedgerLabel: runnerLedgerLabel,
+    FBD_CONFIRMATIONS: FBD_CONFIRMATIONS,
+    FBD_CONFIRMATION_FIELD: FBD_CONFIRMATION_FIELD,
+    FBD_CONFIRMATION_CHIPS: FBD_CONFIRMATION_CHIPS,
+    NON_ACCEPTANCE_OFFSET_POINTS: NON_ACCEPTANCE_OFFSET_POINTS,
+    offsetKeyForSymbol: offsetKeyForSymbol,
+    nonAcceptanceThreshold: nonAcceptanceThreshold,
+    allowsFbdConfirmation: allowsFbdConfirmation,
+    fbdConfirmationLabel: fbdConfirmationLabel,
+    readFbdConfirmation: readFbdConfirmation,
     openRecordCount: openRecordCount,
     reportOpenCount: reportOpenCount,
     MIN_BAND_SAMPLES_FOR_RATE: MIN_BAND_SAMPLES_FOR_RATE,
