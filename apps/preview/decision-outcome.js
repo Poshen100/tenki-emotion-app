@@ -962,10 +962,84 @@
     return typeof rec.ts === 'number' ? rec.ts : null;
   }
 
+  /**
+   * 這一筆是**被上限收掉**的嗎（而不是使用者自己在時間內收束）。
+   *
+   * 🔴 **不得再問 `outcomeTag`。** founder 2026-12-11：上限到了要先問一句
+   *    再收，所以一筆撞到上限的決策現在可能帶著 `judged_entered` 或
+   *    `judged_stood_down`（他補答的）。舊版第一行是
+   *    `outcomeTag !== 'abandoned_no_judgment' → false`，對補答過的那一筆
+   *    會回 false —— 而 `saveV6Outcome` 正是靠這個函式的同一個判準決定
+   *    `durationSec` 要不要寫成 null。回 false 就會把 **41:20** 那種數字
+   *    寫進去，而那個數字量的是「他隔多久才把 App 打開」，不是他看了多久。
+   *    撞到上限是**時間的事實**，跟他最後答了什麼無關。
+   *
+   * ⚠️ 推導那一支（沒有 `endedBy` 的舊紀錄）仍然只認
+   *    `abandoned_no_judgment`：在補答存在**之前**寫的紀錄裡，
+   *    一筆超過上限又有判定的紀錄是不可能的形狀，認了只會把別的東西誤判。
+   *
+   * @param {Object} rec 統一 store 裡的一筆
+   * @returns {boolean}
+   */
   function endedByCeiling(rec) {
-    if (!rec || rec.outcomeTag !== 'abandoned_no_judgment') return false;
+    if (!rec) return false;
     if (rec.endedBy === 'ceiling') return true;
+    // 舊紀錄沒有 `endedBy` —— 用時長推，而且只推那個當時唯一可能的形狀。
+    if (rec.outcomeTag !== 'abandoned_no_judgment') return false;
     return typeof rec.durationSec === 'number' && rec.durationSec > WATCH_CEILING_SEC;
+  }
+
+  // ═══════════════════════════════════════════════
+  // 判定是**當場按的**還是**上限到了才補答的**
+  // ═══════════════════════════════════════════════
+  // founder 2026-12-11：「上限到了先問一句再收」。
+  //
+  // 在那之前，一筆等到上限的決策一律靜靜記成「沒有做出判定」—— 而
+  // 「我等了、確認沒來、所以我不做」正是方法論 §7 第 7 步（無觸發 → 不交易），
+  // 也就是這套系統運作得最好的樣子。它被記成不算紀律。
+  //
+  // 🔴 但補答**不等於**當場按。同 `enteredAtSource` 的既有紀律
+  //    （`'reported'` 使用者回想 vs `'observed'` 當場量到）—— contract 逼你
+  //    標記就是為了擋「把兩種來源的數字當同一個數字比較」。將來要問
+  //    「他的判定有多即時」時，兩者不可混算。
+  // 🔴 **沒有這一欄 ＝ 當場按的**（所有既有紀錄）。不寫預設值。
+  //
+  // ⚠️ 這一段住在 preview 鏡射而不是 `domain/` —— 整套上限語彙
+  //    （`endedBy`、`WATCH_CEILING_SEC`、`endedByCeiling`）本來就只在這裡，
+  //    為了一個欄位單獨開一個 domain 檔會跟它的兄弟概念不對稱。
+
+  /** 判定的來源。缺這一欄 ＝ 當場按的。 */
+  var JUDGED_AT_SOURCES = ['ceiling_prompt'];
+
+  /** 這一欄在紀錄上的欄位名。 */
+  var JUDGED_AT_SOURCE_FIELD = 'judgedAtSource';
+
+  /**
+   * 從一筆紀錄上讀出判定來源，只留本契約認得的值。
+   *
+   * @param {Object} rec 統一 store 裡的一筆
+   * @returns {string|null} 認不得或沒有就是 null（＝當場按的）
+   */
+  function readJudgedAtSource(rec) {
+    if (!rec) return null;
+    var v = rec[JUDGED_AT_SOURCE_FIELD];
+    return JUDGED_AT_SOURCES.indexOf(v) === -1 ? null : v;
+  }
+
+  /**
+   * 這一筆的判定是**上限到了才補答**的嗎。
+   *
+   * 🔴 要**兩個條件都成立**：它撞到上限，而且它真的有判定。
+   *    `abandoned_no_judgment` ＋ `ceiling_prompt` 是一個合法的組合
+   *    （他看到那一問，答了「沒有判定」）—— 那不是補答一個判定，
+   *    那是確認沒有判定，畫面不該說成「補答」。
+   *
+   * @param {Object} rec 統一 store 裡的一筆
+   * @returns {boolean}
+   */
+  function judgedAtCeiling(rec) {
+    return readJudgedAtSource(rec) === 'ceiling_prompt'
+      && DISCIPLINED_TAGS.indexOf(rec.outcomeTag) !== -1;
   }
 
   // ═══════════════════════════════════════════════
@@ -1367,6 +1441,10 @@
     WATCH_CEILING_SEC: WATCH_CEILING_SEC,
     occurredAt: occurredAt,
     endedByCeiling: endedByCeiling,
+    JUDGED_AT_SOURCES: JUDGED_AT_SOURCES,
+    JUDGED_AT_SOURCE_FIELD: JUDGED_AT_SOURCE_FIELD,
+    readJudgedAtSource: readJudgedAtSource,
+    judgedAtCeiling: judgedAtCeiling,
     ENTRY_TIME_REASON_ZH: ENTRY_TIME_REASON_ZH,
     isBackfilled: isBackfilled,
     isDayPrecision: isDayPrecision,
