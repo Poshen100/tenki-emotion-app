@@ -28,6 +28,60 @@
      勿刪、勿移動、勿複製第二份：`scripts/verify.sh` 驗它恰好出現一次、
      而且排在所有條目之前。它的存在理由見協議第 1 條。 -->
 
+# 2026-12-11 Session Update（§7 step 3 的確認閘 —— 快訊正好在「動手還太早」的那一刻響）
+
+## What was done
+
+founder 貼進當日 ES 交易計劃，問「幫我思考應用規劃提升 Tenki core 商業價值」，
+然後補上 **FBD 的黃金法則**（急著在收復重要低點時進場會賠；進場前要先看到
+Acceptance 或 Non-Acceptance Protocol 之一；低點 +5 是危險區），指示依這個邏輯優化。
+
+1. `docs/research/PLAN-BINDING-2026-12.md` —— 提案：方法論 §6 的唯一進場公式有兩半
+   （「價格進入計畫好的區域」＋「出現我的 edge」），TENKI 只記了右半邊。
+2. **黃金法則把那一刀改小也改對了。** 原本提案的刀 1 是「盤前計劃清單」，
+   需要使用者每天手打價位；黃金法則指出的那道閘（§7 step 3）**不需要任何新輸入**，
+   用的是快訊本來就帶的錨點，而且對每一筆 FBD 都成立 → 它變成真正的刀 1。
+3. 落地（§7 step 3 第一次有欄位也有畫面）：
+   - `domain/src/contracts/fbd-confirmation.ts` ＋ 15 個測試（契約正本）
+   - `apps/preview/decision-outcome.js` 鏡射（19 項 parity 驗過）
+   - `/v3/` 判定列：錨點加算出來的非接受門檻、三顆確認晶片、再按一下取消、
+     選取進跨頁快照（離開 App 下單再回來還在）
+   - 紀錄新增 `fbdConfirmation`（沒答就整個欄位不存在）與 `anchorPrice`
+     （以前只活在跨頁標記裡，決策收掉就消失）
+   - `scripts/preview-decision-chain.mjs` 加 30 條斷言
+4. `docs/TRADING-METHODOLOGY.md` §3.1 記下黃金法則與 Acceptance（原本 repo 沒有）。
+
+## 教訓 / 注意
+
+- 🔴 **確認閘不擋判定。** TENKI 不看價格、不替交易打分 —— 它記錄、不禁止。
+  擋下去就從「他的日誌」變成「執行許可」。守門有四條斷言鎖這件事。
+- 🔴 **「還沒看到」不是失敗狀態**：配「不成立·我不做」正是 §7 step 7（無觸發 → 不交易），
+  是系統做對的樣子。所以三顆晶片都不上語意色（沿用判定鍵那條既有紅線）。
+- 🔴 **偏移點數逐商品、不得推論。** 5 是 ES 的指數點數字，不認識的商品回 null
+  而不是退回 5 —— 那是「量不到就填一個合理的預設值」換一件衣服。反向驗證過：
+  加一個 `?? 5` 會弄紅測試。
+- 🔴 **`acceptance` 刻意不拆成兩種**：founder 原文說「兩種之一」但沒說是哪兩種。
+- 我自己犯的兩個、都不是靠眼睛抓到的：
+  1. `saveV6Outcome` 裡寫 `watch` 而那是 `endDecision` 的變數（要用 `session.watch`）
+     —— **守門抓的**，不是我。
+  2. 選完確認呼叫 `writeActiveDecision()`，而它的 docblock 明文寫著那是起跑專用、
+     整份覆寫會把 `/decision-alert/` 記的同標的計數歸零 —— **讀 docblock 抓到的**。
+     正確是 `syncActiveDecision()`。→ PLAYBOOK §6 已提煉。
+  3. 斷言裡猜了一個 localStorage key 名（`active-decision` vs 真名 `activeDecision`）
+     —— 紅了之後差一步就會去「修」斷言而不是修名字。
+- `scrollWidth <= clientWidth` 這條：`.wj-anchor` 是 nowrap + ellipsis，
+  「只有 1 行」那條斷言在字長一倍之後一個字都沒多守。→ PLAYBOOK §6 已提煉。
+
+## 下次接手點
+
+- 🔴 **founder 實走**：`/v3/` 判定列上那三顆確認晶片 + 錨點那一行的門檻數字。
+- **還沒做、要他點頭的**：快訊**到達的那一刻**（`/decision-alert/` 入口面板）
+  目前完全不顯示價位 —— 而依黃金法則，那正是危險區的起點。浮動計時條的
+  「關鍵價位」那一行也還沒加門檻（兩個面對同一筆決策講不同的話）。
+- `docs/research/PLAN-BINDING-2026-12.md` 的刀 2（盤前計劃清單）與刀 3
+  （Premium 縱向句子）仍在提案狀態，標 🔴 的要 founder 逐條點頭。
+- 過期 PR #283 / #261 / #67 照舊擱著。
+
 # 2026-11-25 Session Update（底部漏光：百分比位移算漏偏移，而測試看不見它）
 
 ## What was done
