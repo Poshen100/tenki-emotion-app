@@ -28,6 +28,32 @@
      勿刪、勿移動、勿複製第二份：`scripts/verify.sh` 驗它恰好出現一次、
      而且排在所有條目之前。它的存在理由見協議第 1 條。 -->
 
+# 2026-12-11 Session Update（改了共用 JS 卻沒 bump `?v=` —— 同一條規則第二次被破）
+
+**做了什麼**：把 `?v=do17` → `do18`（`v6/index.html` 與 `decision-alert.html` 兩頁）。
+
+**怎麼發現的**：push 完去抓 branch preview 的 `/v3/` HTML 驗新標記在不在，
+順手看到 `<script src="/preview/decision-outcome.js?v=do17">` —— 而我這一輪
+**改過** `decision-outcome.js`（加了 FBD 確認的鏡射）。不是測試抓到的，
+是在驗別的東西時眼角瞄到的。
+
+**為什麼要緊**：新 HTML 的 `renderWatchAnchor()` 頂層就呼叫
+`window.TENKI_OUTCOME.nonAcceptanceThreshold()`。回訪者（尤其 PWA）拿到
+快取的舊 JS 時那個函式不存在 → TypeError → `openWatchJudge()` 整個拋，
+**判定面板開不起來**。而本機、CI、harness 全都不會紅：它們每次都是全新載入。
+
+🔴 **這條規則 PLAYBOOK 第 800 行早就有了**（「改 preview JS 必 bump `?v=`
+成新字串」），而且那一條自己就記著 2026-08-01 漏過一次。所以這是**第二次**。
+按 CLAUDE.md 的 compound learning，第二次不該再寫第三段散文 ——
+該讓 gate 機械性抓到：
+> 對每一個被 `?v=` 引用的 preview 資產，若該檔相對 main 有改動
+> 而 `?v=` 字串沒變 → verify 紅。
+
+⚠️ 但 `scripts/verify.sh` 是 🟡 級（`.cursor/harness/05_maintenance.md`）——
+要走 `[制度變更]` PR 且由 founder merge。**沒有自己動**，等 founder 點頭。
+
+**下次接手點**：見下一條（§7 step 3 的確認閘）。
+
 # 2026-12-11 Session Update（§7 step 3 的確認閘 —— 快訊正好在「動手還太早」的那一刻響）
 
 ## What was done
