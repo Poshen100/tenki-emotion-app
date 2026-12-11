@@ -2299,6 +2299,27 @@ a.lab-wide{text-decoration:none}
 .wj-confirm .tp-chip{flex:1 1 0;text-align:center;padding:7px 4px;font-size:11px}
 .wj-in{border-color:rgba(0,180,216,0.42)}
 .wj-out{border-color:rgba(255,255,255,0.22)}
+/* ── 上限到了那一問（founder 2026-12-11「上限到了先問一句再收」）──
+   在這之前，等到上限的決策一律靜靜記成「沒有做出判定」＝ 不算紀律。
+   可是「我等了、確認沒來、所以我不做」正是方法論 §7 第 7 步
+   （無觸發 → 不交易），是這套系統運作得最好的樣子。
+   🔴 **第三顆是「沒有判定」，不是取消。** 它跟上面兩顆同一個 .wj-btn ——
+      同高、同底色、同字色、同不透明度（守門逐一量過這四個各只有一種值）。
+      邊框沿用 .wj-out 的中性值 —— 既有設計刻意用「中性的邊框差異」區分
+      兩個出口而不用語意色，第三顆照同一條規則，不是另訂一套。
+      獨佔一整行是因為 12px 的
+      「成立 · 我進場了」在 320px 寬下三顆一排會因為 min-width:0 而
+      **靜默溢出**（flex 允許縮到 min-content 以下，nowrap 不會換行）；
+      自己一行是版面需要，不是把它做大或做小。
+   ⚠️ 不得給它語意色（紅／灰）。它配「還沒看到」正是 §7 step 7，
+      染色就是替他的交易打分 —— 跟上面兩顆判定鍵同一條 compliance 紅線。 */
+.wj-ceiling-q{
+  flex:0 0 100%;text-align:center;
+  font-size:11px;letter-spacing:0.04em;color:var(--n-300);
+  white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;
+}
+.wj-none{flex:0 0 100%;border-color:rgba(255,255,255,0.22)}
 @media (prefers-reduced-motion: reduce){
   .watch-judge{transition:opacity 0.01s, visibility 0s}
   .wj-btn:active{transform:none}
@@ -3082,7 +3103,7 @@ a.lab-wide{text-decoration:none}
     <!-- 決策收束判定的唯一來源。⚠️ 必須排在下面那個 inline script 之前 ——
          那支在**頂層**就讀 window.TENKI_OUTCOME（OUTCOME_STORE_KEY_V6 / isDisciplinedV6），
          放到頁尾跟其他 script 一起載會來不及。絕對路徑：本頁同時掛在 /v3/ 與 /preview/v6/。 -->
-    <script src="/preview/decision-outcome.js?v=do18"></script>
+    <script src="/preview/decision-outcome.js?v=do19"></script>
     <script src="/preview/usage-summary.js?v=us3"></script>
     <!-- Datum Glyphs：圖示的單一來源。本頁的圖示一律是 `data-datum` 佔位，
          由下面 ICON_SVG 旁的 hydrate() 填 —— 不要再把 path 抄進 HTML。 -->
@@ -3782,6 +3803,10 @@ a.lab-wide{text-decoration:none}
        ⚠️ 兩個出口都是「做出判定」，所以都算紀律 —— 差別只在做了什麼，
        不在誰對誰錯（decision-outcome.js 的語意斷點）。 -->
   <div class="watch-judge" id="watchJudge" role="group" aria-label="這次結構守望的判定">
+    <!-- 上限到了那一問（founder 2026-12-11）。平常整行不存在 ——
+         只有撞到 WATCH_CEILING_SEC 的那一刻才有這一題，而那時它要先被看到，
+         所以擺在最上面（問句 → 錨點 → 確認 → 判定，從上到下就是閱讀次序）。 -->
+    <div class="wj-ceiling-q" id="wjCeilingQ" hidden></div>
     <!-- 關鍵價位：只有從快訊交棒過來、而且那筆快訊真的帶了價位時才出現。
          擺在判定列裡是刻意的 —— 它正好在「要做判定」的那一刻才被需要，
          而底座只有 44/58px，沒有它的位置。 -->
@@ -3796,6 +3821,12 @@ a.lab-wide{text-decoration:none}
          aria-label="進場前你看到哪一種確認" hidden></div>
     <button type="button" class="wj-btn wj-in" onclick="judgeWatch('entered')">成立 · 我進場了</button>
     <button type="button" class="wj-btn wj-out" onclick="judgeWatch('stood_down')">不成立 · 我不做</button>
+    <!-- 第三個出口，只在上限那一問裡出現。
+         🔴 它寫下的是 `abandoned_no_judgment`（跟沒答一樣的 tag）——
+            差別在 `judgedAtSource`：他**看到了那一問並且答了**。
+            「確認沒有判定」不是「補答一個判定」，judgedAtCeiling() 分得出來。 -->
+    <button type="button" class="wj-btn wj-none" id="wjNone" hidden
+            onclick="judgeWatch('abandoned')">沒有判定</button>
   </div>
 
   <!-- ═══════ FDCB (floating above tab bar) ═══════ -->
@@ -5166,7 +5197,10 @@ function renderFdcb(){
       // 守望模式沒有「時間到」這回事 —— 只有 30 分鐘的殭屍上限，
       // 超過就當成從未做出判定（decision-alert.js 的 WATCH_CEILING_MS 同一個值）。
       if(sess && sess.watch){
-        if(elapsed >= WATCH_CEILING_SEC){ endDecision('abandoned'); }
+        // 🔴 **先問一句再收**（founder 2026-12-11）。舊版直接 endDecision，
+        //    於是「我等了、確認沒來、所以我不做」被記成「沒有做出判定」。
+        //    askCeilingClosure() 會停掉這個 interval，所以不會每秒再撞一次。
+        if(elapsed >= WATCH_CEILING_SEC){ askCeilingClosure(); }
       } else if(elapsed >= tmpl.durationSec){ endDecision('timeout'); }
     }, 1000);
   }
@@ -5245,6 +5279,20 @@ function tickFdcb(){
   //「用時間當紀律指標的結果是：品質最好的 setup 被罰得最重。」
   // 這裡不是把 v3 的倒數搬去快訊，而是反過來把守望語意帶進 FDCB。
   if(sess && sess.watch){
+    // 🔴 上限那一問掛著的時候**不印數字**。
+    //    這一格印的是 `elapsed`，而這條路徑上的 elapsed 可能是 **41:20** ——
+    //    iOS 凍住背景分頁的 setInterval，使用者回來時那個牆鐘量的是
+    //    「他隔多久才把 App 打開」，不是他看了多久。
+    //    夾到 30:00 也不行（那是編一個數字，同 durationSec 寫 null 的理由）。
+    //    所以什麼數字都不給 —— 左欄已經寫著「上限 30:00」，那是真的。
+    if(sess.ceilingAsked){
+      timeEl.textContent = '上限到了';
+      segEl.textContent = '點一下補答';
+      if(fill) fill.style.width = '0';
+      renderWatchAxis(elapsed);
+      fdcb.classList.remove('in-readiness');
+      return;
+    }
     timeEl.textContent = fmtClock(elapsed);
     if(Date.now() >= markFlashUntil) segEl.textContent = '結構守望 · 點一下判定';
     if(fill) fill.style.width = '0';
@@ -5305,9 +5353,16 @@ function saveV6Outcome(session, outcomeTag){
   try { all = JSON.parse(localStorage.getItem(OUTCOME_STORE_KEY_V6)) || []; } catch(e){ all = []; }
   if(!Array.isArray(all)) all = [];
   const ts = Date.now();
-  // 守望 + 沒做出判定 + 已經過了上限 ＝ 這一筆是**上限收的**，不是他自己離開的。
-  const ceilingHit = !!session.watch && outcomeTag === 'abandoned_no_judgment'
-    && elapsed >= WATCH_CEILING_SEC;
+  // 守望 + 已經過了上限 ＝ 這一筆是**上限收的**，不是他自己在時間內收束的。
+  //
+  // 🔴 **不得再問 `outcomeTag`。** founder 2026-12-11 起上限到了會先問一句，
+  //    所以一筆撞到上限的決策現在可能帶著 `judged_entered` / `judged_stood_down`。
+  //    舊條件多一個 `outcomeTag === 'abandoned_no_judgment'`，對補答過的那一筆
+  //    會回 false → 下面的 `durationSec` 就會寫 `elapsed`，也就是把 **41:20**
+  //    那種數字寫進去。而那個數字量的是「他隔多久才把 App 打開」（iOS 凍住
+  //    背景分頁的 setInterval），不是他考慮了多久。
+  //    **撞到上限是時間的事實，跟他最後答了什麼無關。**
+  const ceilingHit = !!session.watch && elapsed >= WATCH_CEILING_SEC;
   all.push({
     symbol: session.name, templateId: session.templateId, outcomeTag,
     contextTag: null,
@@ -5383,6 +5438,12 @@ function saveV6Outcome(session, outcomeTag){
   //    不是寫 `endedBy: null`。同 `symbol` / `awayCount` 那條既有紀律：
   //    讀端分得出「沒有這一欄」跟「這一欄是空的」。
   if(ceilingHit) all[all.length - 1].endedBy = 'ceiling';
+  // 🔴 判定是**上限到了才補答**的話要標記來源 —— 同 `enteredAtSource` 的既有
+  //    紀律（'reported' 回想 vs 'observed' 當場量到）。沒有這一欄 ＝ 當場按的，
+  //    所以**沒補答就不寫**（不寫 null、不寫預設值）。
+  if(session.judgedAtSource === 'ceiling_prompt'){
+    all[all.length - 1].judgedAtSource = 'ceiling_prompt';
+  }
   // 🔴 這一筆守望的是哪個價位。以前它只活在跨頁標記裡，決策收掉就消失 ——
   //    於是一筆寫著「還沒看到確認」的紀錄，事後沒人說得出那是哪一條價位。
   //    三種狀態要分得出來：**整個欄位不存在** ＝ 倒數模式，根本沒有錨點這個概念；
@@ -5763,9 +5824,12 @@ function resumeActiveDecision(){
   // 收束走的是既有的 endDecision，語意與紀錄格式完全一致，不另寫第二份。
   //
   // ⚠️ 這一段與 running interval 裡的上限檢查是**刻意重複**的：接回來之後那個
-  // interval 一秒內也會收掉它。單獨拿掉任一處 harness 都抓不到（實測），
+  // interval 一秒內也會走到同一個出口。單獨拿掉任一處 harness 都抓不到（實測），
   // 兩處一起拿掉才紅。留著是為了不讓使用者看到一個跑了 40 分鐘的計時器 ——
   // 哪怕只有一秒。不是忘了刪。
+  //
+  // 🔴 2026-12-11 起這兩處的出口都是**先問一句**（askCeilingClosure），
+  //    不是直接收。差別只在這條路徑多一道**今天**的閘，見下面 overdue 分支。
   const overdue = elapsedSec >= ceilingSec || now >= m.expiresAtMs;
 
   currentTmpl = m.templateId;
@@ -5816,7 +5880,20 @@ function resumeActiveDecision(){
   renderWatchAnchor();
   tickFdcb();
 
-  if(overdue){ endDecision(sess.watch ? 'abandoned' : 'timeout'); return true; }
+  if(overdue){
+    // 🔴 **只有今天（ET 交易日）起跑的才問。**
+    //    判準借 `resolveTradingDayKey`，跟 `openRecordCount()`「只算今天」
+    //    同一個理由（§4）：隔天他已經想不起來細節，一條會翻舊帳的提醒
+    //    會變成催辦。昨天那筆照舊靜靜收成「沒有做出判定」。
+    // ⚠️ 用 `m.startedAtMs` 而不是 `sess.startedAtMs` —— 兩者此刻相同，
+    //    但快照是這條路徑上唯一不經過 setState('running') 的那一份。
+    const askable = sess.watch
+      && window.TENKI_OUTCOME.resolveTradingDayKey(m.startedAtMs)
+         === window.TENKI_OUTCOME.resolveTradingDayKey(now);
+    if(askable){ askCeilingClosure(); return true; }
+    endDecision(sess.watch ? 'abandoned' : 'timeout');
+    return true;
+  }
   return true;
 }
 
@@ -5910,7 +5987,55 @@ function openWatchJudge(){
   if(!(sess && sess.watch)) return;
   renderWatchAnchor();  // 每次打開都重畫 —— 上一筆決策的價位不得留在畫面上
   renderWatchConfirm(); // 同一個理由：上一筆選到的確認不得留在畫面上
+  renderCeilingQ();     // 同一個理由：上一筆的「上限到了」不得留在畫面上
   document.getElementById('watchJudge').classList.add('open');
+}
+
+/**
+ * 判定列上的「上限到了」那一問（founder 2026-12-11）。
+ *
+ * 平常問句與第三顆鍵都 `hidden` —— 它們只在這一筆真的撞到上限時存在。
+ * 🔴 `hidden` 而不是 CSS 隱藏：`display:none` 的文字仍在 DOM 裡，任何抓
+ *    文字的東西（含我們自己的斷言）都還讀得到，於是沒撞上限的決策也會
+ *    「有一個上限那一問」。依據同 renderTmplChip 的移除／插回理由。
+ */
+function renderCeilingQ(){
+  const q = document.getElementById('wjCeilingQ');
+  const none = document.getElementById('wjNone');
+  if(!q || !none) return;
+  const asks = !!(sess && sess.watch && sess.ceilingAsked);
+  q.hidden = !asks;
+  none.hidden = !asks;
+  // 🔴 問「剛剛那一段你做了什麼」，**不問「要不要繼續等」** ——
+  //    上限已經到了，繼續等不是這個系統提供的選項，問了就是假選擇。
+  //    也不說「你超時了」：等待不是違規（§6 第 6 條：11 秒的判定被打 0 分，
+  //    而 §2.2 把快速失敗列為品質最高的 FBD）。
+  q.textContent = asks ? '上限到了 — 剛剛那一段你做了什麼' : '';
+}
+
+/**
+ * 上限到了：**先問一句再收**（founder 2026-12-11「上限到了先問一句再收，做這個」）。
+ *
+ * 🔴 為什麼不直接 endDecision：等到上限的那一筆原本一律記成
+ *    `abandoned_no_judgment` ＝ 不算紀律。可是「我等了、Acceptance 沒來、
+ *    所以我不做」正是方法論 §7 第 7 步（無觸發 → 不交易）—— 系統運作得
+ *    最好的樣子被記成了違規。
+ *
+ * 🔴 **不是把上限往後延。** 時鐘在這裡停掉，`ceilingHit` 為真，
+ *    `durationSec` 照樣寫 null。延長上限才是把拆掉的計時器裝回來。
+ *
+ * ⚠️ 不答也不會掉紀錄：決策標記（ACTIVE_DECISION_KEY）**刻意還留著** ——
+ *    只有 endDecision 會清它。這一頁死掉之後，下一次開頁的
+ *    resumeActiveDecision() 的 overdue 支會把它收成紀錄。
+ */
+function askCeilingClosure(){
+  if(!(sess && sess.watch)) return;
+  if(sess.ceilingAsked) return;   // 問過就不再問（interval 每秒都會再撞一次）
+  sess.ceilingAsked = true;
+  // 時鐘停在這裡。再往前數只會數「他隔多久才把 App 打開」。
+  if(runningInterval){ clearInterval(runningInterval); runningInterval = null; }
+  openWatchJudge();
+  tickFdcb();                     // interval 停了，底座那一列要自己補畫一次
 }
 function closeWatchJudge(){
   const el = document.getElementById('watchJudge');
@@ -5921,10 +6046,20 @@ function closeWatchJudge(){
  * 🔴 兩個出口**都算紀律** —— 差別只在你做了什麼，不在誰對誰錯。
  * outcome tag 一律走共用模組，不得在這裡再寫一份判定
  * （PLAYBOOK：兩邊各寫一份的下場是「demo 看到 100%，進 Session 變 0%」）。
- * @param {'entered'|'stood_down'} judgment
+ *
+ * `'abandoned'` 是上限那一問的第三顆鍵（「沒有判定」）。
+ * 🔴 它**只在上限那一問裡**按得到 —— 平常那顆鍵 hidden，而這裡也擋一次：
+ *    一個「什麼都不是」的出口如果平常也按得到，它就會變成逃生門，
+ *    而逃生門會把判定這件事整個抽空。
+ * 🔴 從那一問來的判定一律標 `judgedAtSource` —— 補答不等於當場按
+ *    （同 enteredAtSource 的既有紀律）。缺這一欄 ＝ 當場按的。
+ *
+ * @param {'entered'|'stood_down'|'abandoned'} judgment
  */
 function judgeWatch(judgment){
   if(!(sess && sess.watch)) return;
+  if(judgment === 'abandoned' && !sess.ceilingAsked) return;
+  if(sess.ceilingAsked) sess.judgedAtSource = 'ceiling_prompt';
   closeWatchJudge();
   endDecision(judgment);
 }
@@ -6647,6 +6782,10 @@ function logEvent(){
   // 這顆鍵在 idle 根本不出現（CSS `.fdcb.state-running .fdcb-mark{display:flex}`），
   // 所以這道 guard 現在只是防呆 —— 舊版是「鍵一直在，按下去靜靜地什麼都不做」。
   if(STATES[stateIdx] !== 'running' || !sess) return;
+  // 🔴 上限那一問掛著的時候不得再標記。畫面還是 running（他要能看到那一問），
+  //    但時鐘已經停了 —— 這時記下去的節點 `t` 會寫一個超過上限的時刻，
+  //    而那一段時間裡決策其實已經結束了。
+  if(sess.ceilingAsked) return;
   const tmpl = TEMPLATES[currentTmpl];
   // 🔴 點一下**先落地**，標籤後補（founder 2026-08-14 拍板）。
   // 「標記很好按，一下子從 1 按到 5」是這一版唯一被稱讚的地方 ——
@@ -7846,11 +7985,17 @@ function openSessionDetail(ts){
   //    的只有補記那一種。2026-10-15 起**被上限收掉的紀錄也是 null**，
   //    照舊寫法會在一筆從來沒被補記過的紀錄上印「補記」。
   //    所以問的是**來源**，不是「有沒有用時」。
+  // 🔴 2026-12-11 又多一種：**撞上限之後補答的**。上限到了現在會先問一句，
+  //    所以一筆 `endedByCeiling` 的紀錄可能帶著判定 —— 照舊寫法會在他明明
+  //    答了「我不做」的那一筆上印「未判定」，而那正是這一刀要修掉的那句話。
+  //    `judgedAtCeiling` 必須排在 `endedByCeiling` **前面**（後者對兩種都真）。
+  //    ⚠️ 答了「沒有判定」的那一筆照舊落在「未判定」—— 那句話對它是真的。
   document.getElementById('sdSubtitle').textContent = fmtWhen(rec) + ' · ' + (
     timed ? fmtDur(dur) + ' 用時'
-      : window.TENKI_OUTCOME.endedByCeiling(rec) ? fmtDurCell(rec) + ' 未判定'
-        : window.TENKI_OUTCOME.isBackfilled(rec) ? '補記'
-          : '沒有用時'
+      : window.TENKI_OUTCOME.judgedAtCeiling(rec) ? fmtDurCell(rec) + ' · 上限到了才判定'
+        : window.TENKI_OUTCOME.endedByCeiling(rec) ? fmtDurCell(rec) + ' 未判定'
+          : window.TENKI_OUTCOME.isBackfilled(rec) ? '補記'
+            : '沒有用時'
   );
   const resultEl = document.getElementById('sdResult');
   resultEl.textContent = badge.text;
