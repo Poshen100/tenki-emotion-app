@@ -550,6 +550,18 @@
       font-size: 11px; color: var(--n-500); margin-top: 8px;
       letter-spacing: 0.04em; font-variant-numeric: tabular-nums;
     }
+    /* 抵達面板上的錨點行。
+       🔴 **跟計時條、判定列同一種講法、同一種外觀** —— 三個面在描述同一筆
+          決策，各長一個樣子就是在暗示它們是三件不同的事實。
+       🔴 `:empty` 整行消失：快訊沒帶 price 就什麼都不印，不印「—」、
+          不印一個編出來的價位（同 `.watch-anchor` 那條既有規則）。
+       ⚠️ 刻意**不設 nowrap**：這一行比計時條那一行有更多空間，而換行
+          是誠實的，靜默截斷不是。守門量 scrollWidth <= clientWidth。 */
+    .entry-anchor {
+      font-size: 12px; color: var(--n-300); margin-top: 8px;
+      font-variant-numeric: tabular-nums; letter-spacing: 0.01em;
+    }
+    .entry-anchor:empty { display: none; }
     .entry-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
     .entry-chips:empty { display: none; }
     .entry-chip {
@@ -924,6 +936,15 @@
     </div>
     <div class="sig-source" id="entrySource"></div>
 
+    <!-- 錨點：這則快訊的關鍵價位，以及他自己的協定要求的非接受門檻。
+         🔴 **擺在這裡而不是別處**：黃金法則說快訊響的那一刻正是危險區的
+            起點（低點 → 低點+5），所以這兩個數字要跟它們描述的那個標的
+            與條件貼在一起，在他按「進入決策」之前就看得到。
+         🔴 這一行**不說該不該動手**，只說他自己的規則把線畫在哪 ——
+            「危險區」這種帶判決的字刻意不印：那會變成進出場建議，
+            而 TENKI 連價格都沒在看。 -->
+    <div class="entry-anchor" id="entryAnchor"></div>
+
     <div class="entry-chips" id="entryChips"></div>
     <div class="alert-note" id="entryNote"></div>
 
@@ -1115,6 +1136,6 @@
   <script src="/preview/readiness-scan.js?v=rs25"></script>
   <!-- 判定的唯一來源，必須排在 decision-alert.js 之前（後者在頂層就讀它）。 -->
   <script src="/preview/decision-outcome.js?v=do18"></script>
-  <script src="decision-alert.js?v=alert52"></script>
+  <script src="decision-alert.js?v=alert53"></script>
 </body>
 </html>

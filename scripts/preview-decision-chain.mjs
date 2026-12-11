@@ -83,6 +83,79 @@ await page.waitForTimeout(900);
 checkTruthy('決策入口面板打開了',
   await page.evaluate(() => document.getElementById('entrySheet').className.includes('show')));
 
+// ── 抵達那一刻的錨點（founder 2026-12-11 黃金法則）──
+//
+// 🔴 **快訊響的那一刻正是危險區的起點**（低點 → 低點+5），所以兩個數字
+//    要在他按「進入決策」**之前**就看得到。這一段守的就是「之前」。
+// 🔴 這一行只說他自己的規則把線畫在哪，**不說該不該動手** ——
+//    一個帶判決的字（危險／建議／該不該買）會讓它變成進出場建議，
+//    而 TENKI 連價格都沒在看。
+{
+  const a = await page.evaluate(() => {
+    const el = document.getElementById('entryAnchor');
+    if (!el) return { missing: true };
+    const r = el.getBoundingClientRect();
+    const btn = document.getElementById('btnEngage').getBoundingClientRect();
+    const sheet = document.getElementById('entrySheet').getBoundingClientRect();
+    // 這一行正中心點得到的是它自己嗎（沒有被別的東西蓋住）
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return {
+      text: el.textContent,
+      h: +r.height.toFixed(1),
+      // 🔴 **不要用 `height / lineHeight` 算行數。** `lineHeight` 的計算值
+      //    可以是 `'normal'`（這一行就是），`parseFloat` 吃下去是 `NaN`，
+      //    而 NaN 的比較全是 false —— CLAUDE.md §22 記的正是這件事。
+      //    Range 的 client rects 一行一個，那是真的行框數，不是推的。
+      lines: (() => {
+        const rg = document.createRange();
+        rg.selectNodeContents(el);
+        return rg.getClientRects().length;
+      })(),
+      scrollW: el.scrollWidth,
+      clientW: el.clientWidth,
+      aboveBtn: +(btn.top - r.bottom).toFixed(1),
+      insideSheet: r.top >= sheet.top - 0.5 && r.bottom <= sheet.bottom + 0.5,
+      occluded: !(hit === el || el.contains(hit)),
+    };
+  });
+  checkTruthy('前提：抵達面板上有錨點這一行', a.missing !== true);
+  check('🔴 抵達時就印出關鍵價位與非接受門檻', a.text,
+    '關鍵價位 6,851.00 · 非接受門檻 6,856.00');
+  // 🔴 量「真的看得到」，不只量 textContent —— 這一輪已經踩過一次
+  //    （自己的 hidden=false 被父卡的閘蓋掉，而渲染函式回報成功）。
+  checkTruthy(`🔴 而且它真的有高度（${a.h}px）`, a.h > 0);
+  checkTruthy('🔴 沒有被任何東西蓋住', a.occluded === false);
+  checkTruthy('🔴 整行在面板範圍內（沒被切到面板外）', a.insideSheet === true);
+  // 🔴 這一行**沒有** nowrap，所以換行是正常的；要擋的是靜默截斷。
+  //    兩個量都留著：換行與截斷的症狀是相反的（PLAYBOOK §6）。
+  checkTruthy(`🔴 沒有靜默截斷（字 ${a.scrollW} ≤ 可用 ${a.clientW}）`, a.scrollW <= a.clientW);
+  checkTruthy(`前提：它目前是 ${a.lines} 行（換行可以，截斷不行）`, a.lines >= 1 && a.lines <= 2);
+  // 🔴 「在按鈕之前」是這一刀的全部重點。
+  checkTruthy(`🔴 排在「進入決策」上方（相距 ${a.aboveBtn}px）`, a.aboveBtn > 0);
+  // 🔴 不得有判決字眼。「危險區」是 founder 自己的話，但 TENKI 說出口
+  //    就成了進出場建議 —— 列在這裡是為了讓將來想加的人先看到這條。
+  const verdictWords = ['危險', '建議', '應該', '不要', '買進', '賣出', '可以進', '別進'];
+  check('🔴 錨點行不得出現任何判決字眼',
+    verdictWords.filter((w) => a.text.includes(w)), []);
+  // 🔴 跟計時條、判定列同一種講法 —— 三個面講同一筆決策，
+  //    連接詞或標籤漂掉就會讀成三件不同的事實。
+  checkTruthy('🔴 講法與另兩個面同一個形狀（關鍵價位 … · 非接受門檻 …）',
+    a.text.startsWith('關鍵價位 ') && a.text.includes(' · 非接受門檻 '));
+  // 🔴 沒帶價位 → 整行消失，不留一個空槽。量的是 `:empty{display:none}`
+  //    這個真的機制本身，不是繞過它。
+  const empty = await page.evaluate(() => {
+    const el = document.getElementById('entryAnchor');
+    const keep = el.textContent;
+    el.textContent = '';
+    const h = el.getBoundingClientRect().height;
+    const disp = getComputedStyle(el).display;
+    el.textContent = keep;
+    return { h: +h.toFixed(1), disp };
+  });
+  checkTruthy(`🔴 沒帶價位 → 整行不佔空間（高 ${empty.h}px、display ${empty.disp}）`,
+    empty.h === 0 && empty.disp === 'none');
+}
+
 await page.evaluate(() => document.getElementById('btnEngage').click());
 await page.waitForTimeout(700);
 // ⚠️ #tplList 的第一個 child 是 .tpl-head（表頭，沒有 listener）——
@@ -2657,12 +2730,42 @@ console.log('\n── 底部浮動計時條（收起要離開畫面、顯示不�
   await bottomPage.addStyleTag({ content: `:root{--safe-b:${SAFE_BOTTOM}px}.timer-bar{transition:none !important}` });
   await bottomPage.waitForTimeout(1200);
 
+  // 🔴 **錨點那一行先問產品，不要自己打字。**
+  //    這組 fixture 是寫死的字串，而它守的是**上限類**的東西（收起來露幾
+  //    像素、蓋不蓋住事件鏈）—— 一旦 `renderDecisionBar()` 產生的字變長，
+  //    這整段就在守一個產品已經不會產生的版面，而且照樣全綠。
+  //    2026-12-11 實際發生：錨點加上「· 非接受門檻」之後，fixture 的
+  //    `關鍵價位 5,812.25` 只剩真實長度的一半。
+  //    所以先種一筆進行中的決策、重載、**讀畫面上真的那一行**，拿它當 fixture。
+  const realAnchor = await bottomPage.evaluate(async () => {
+    const now = Date.now();
+    localStorage.setItem('tenki.v6.activeDecision.v1', JSON.stringify({
+      symbol: 'ES1!', name: 'Mancini FBD',
+      startedAtMs: now - 30_000, expiresAtMs: now + 30 * 60_000,
+      anchorPrice: 5812.25,
+    }));
+    return true;
+  });
+  checkTruthy('前提：種得進去那筆進行中的決策', realAnchor === true);
+  await bottomPage.reload({ waitUntil: 'domcontentloaded' });
+  await bottomPage.addStyleTag({ content: `:root{--safe-b:${SAFE_BOTTOM}px}.timer-bar{transition:none !important}` });
+  await bottomPage.waitForTimeout(900);
+  const anchorFromProduct = await bottomPage.evaluate(
+    () => document.getElementById('watchAnchor').textContent);
+  // 🔴 空字串是 renderer 沒跑（或錨點被擋掉）—— 那會讓下面整組 fixture 退回
+  //    「沒有錨點」的矮形狀，而這一段的全部意義就是量最高的那一種。
+  //    「量不到」必須是硬失敗，不是靜靜走過去。
+  checkTruthy(`🔴 真 renderer 產出的錨點行（${JSON.stringify(anchorFromProduct)}）`,
+    typeof anchorFromProduct === 'string' && anchorFromProduct.length > 0);
+  check('🔴 門檻跟 /v3/ 判定列逐字同一種講法（錨點 + 該商品偏移）',
+    anchorFromProduct, '關鍵價位 5,812.25 · 非接受門檻 5,817.25');
+
   // 四種真實內容組合 → 四種高度。上限類的斷言要用**最壞形**，不是「一般」那個。
   const CASES = [
     ['只有時鐘列', { anchor: '', back: false, update: '' }],
     ['預設（＋回程提示）', { anchor: '', back: true, update: '' }],
-    ['有關鍵價位', { anchor: '關鍵價位 5,812.25', back: true, update: '' }],
-    ['再加一行更新', { anchor: '關鍵價位 5,812.25', back: true, update: '價位再次觸發 · 已聚合' }],
+    ['有關鍵價位', { anchor: anchorFromProduct, back: true, update: '' }],
+    ['再加一行更新', { anchor: anchorFromProduct, back: true, update: '價位再次觸發 · 已聚合' }],
   ];
   const peeks = [];
   const overlaps = [];
