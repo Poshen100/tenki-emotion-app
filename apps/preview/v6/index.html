@@ -5843,7 +5843,12 @@ function renderWatchAnchor(){
   const p = sess && typeof sess.anchorPrice === 'number' ? sess.anchorPrice : null;
   if(p === null){ el.textContent = ''; el.hidden = true; return; }
   el.hidden = false;
-  const sym = sess ? (sess.symbol || sess.name || null) : null;
+  // 🔴 **只能是 `symbol`。** `sess.name` 是**模板名**（`'Mancini FBD'`，
+  //    見 `TEMPLATES`），不是標的 —— 餵進 `offsetKeyForSymbol()` 今天回 null
+  //    所以看起來無害，但那是運氣：偏移表哪天多一個撞到模板名的鍵，
+  //    就會在錯的商品上長出一個看起來很合理的門檻，而那正是
+  //    `fbd-confirmation.ts` 的 docblock 寫明要擋的那件事。
+  const sym = sess && typeof sess.symbol === 'string' ? sess.symbol : null;
   const thr = window.TENKI_OUTCOME.nonAcceptanceThreshold(p, sym);
   el.textContent = '關鍵價位 ' + fmtLevel(p)
     + (thr === null ? '' : ' · 非接受門檻 ' + fmtLevel(thr));
