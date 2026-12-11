@@ -341,6 +341,55 @@ Step 1: 判斷 Mode → Step 2: 選擇策略 → Step 3: 等待結構 → Step 4
    `templateId` 與 engine 的 `durationSec`/`segments`/`readinessWindow` 契約**未動**。
    ⚠️ 語意斷點：新紀錄帶 `judgmentSchema: 'structure_watch_v1'`，統計混算時必須標註舊語意筆數。
 
+   #### ✅ 上限到了先問一句（2026-12-11，founder「上限到了先問一句再收，做這個」）
+
+   守望唯一的界線是 `WATCH_CEILING_SEC = 30 分`（殭屍上限，不是計時器）。
+   在這之前，撞到上限的那一筆**一律**靜靜記成 `abandoned_no_judgment` ＝ 不算紀律。
+   🔴 **那把 §7 第 7 步記成了違規。** 「我等了、Acceptance 沒來、+5 點也沒守住，
+   所以我不做」正是「無觸發 → 不交易」—— 系統運作得最好的樣子，被打成 0% 紀律。
+   founder 2026-12-11 實走時正好停在那個位置（選了「還沒看到」，兩顆判定鍵都還亮著）
+   並問「接著應該按不成立嗎」。
+
+   現在上限到了會**先問一句再收**：判定列照舊打開（錨點、確認晶片都還在），
+   最上面多一行「上限到了 — 剛剛那一段你做了什麼」，底下多**第三個出口**「沒有判定」。
+
+   | 他按的 | `outcomeTag` | 算紀律 | `judgedAtSource` |
+   |--------|-------------|-------|------------------|
+   | 成立 · 我進場了 | `judged_entered` | ✅ | `'ceiling_prompt'` |
+   | 不成立 · 我不做 | `judged_stood_down` | ✅ | `'ceiling_prompt'` |
+   | 沒有判定 | `abandoned_no_judgment` | ❌ | `'ceiling_prompt'` |
+   | 沒答（頁面死掉／隔天才回來） | `abandoned_no_judgment` | ❌ | **整個欄位不存在** |
+
+   🔴 **這不是把上限往後延。** 時鐘在那一刻停掉、`endedBy: 'ceiling'` 照樣寫、
+   `durationSec` 照樣是 `null`。延長上限才是把拆掉的計時器裝回來。
+   🔴 **畫面上不印數字**（底座中間寫「上限到了」）。這條路徑上的 `elapsed`
+   可能是 **41:20** —— iOS 凍住背景分頁的 `setInterval`，那個數字量的是
+   「他隔多久才把 App 打開」。夾到 30:00 也不行，那是編一個數字。
+   🔴 **補答 ≠ 當場按。** `judgedAtSource` 存在就是為了擋「把兩種來源的數字
+   當同一個數字比較」（同 `enteredAtSource` 的 `'reported'` / `'observed'`）。
+   `judgedAtCeiling(rec)` 要**兩個條件**：撞上限 ＋ 真的有判定 ——
+   「答了沒有判定」是合法組合，但那是確認沒有判定，不是補答一個判定。
+   🔴 **答題會讓紀律可以回溯取得。** 同一筆從 0% 變 100%。那是他自己的回報、
+   標了來源，但它改的是一個他會看的數字 —— 不得當成純顯示改動。
+
+   兩個入口的閘不一樣：
+   - **running interval**（人就在畫面前）—— 沒有日期閘。
+   - **`resumeActiveDecision()`**（App 被清出記憶體之後回來）—— **只問今天**（ET 交易日），
+     判準借 `openRecordCount()` 的同一個 `resolveTradingDayKey`。依據是 §4：
+     隔天他已經想不起來細節，一條會翻舊帳的提醒會變成催辦。昨天那筆照舊靜靜收。
+     ⚠️ ET 午夜後 30 分鐘內「overdue 又是今天」在現實上不存在，守門的期待值
+     跟著量到的那一天走，並且**兩個日期都印出來**。
+
+   不答也不會掉紀錄：跨頁標記（`ACTIVE_DECISION_KEY`）刻意留著，只有
+   `endDecision` 清它 —— 頁面死掉之後下一次開頁的 overdue 支會把它收成紀錄。
+
+   讀端：詳情副標以前印「超過 30:00 未判定」，對補答過的那一筆是**假的**。
+   `judgedAtCeiling` 必須排在 `endedByCeiling` 前面（後者對兩種都真）。
+
+   守門：`scripts/preview-decision-chain.mjs` 的「上限到了先問一句再收」段
+   （三個出口等高／同底色／同字色、畫面上沒有數字、interval 真的清掉、
+   標記還活著、標記惰性、兩種副標都驗）。
+
 7. 🟡 **Runner 帳本**：§4 level-to-level 管理的機器化（75% 鎖利 / runner 狀態）。**v1 2026-11-03 做完**。
    目前的紀律判準只量到進場之前；提早砍 runner、沒鎖 75%、加碼攤平都沒被記錄。
    🔴 **2026-10-11：那個叫「對齊率」的格子因此退場。** 這一行寫了很久，
