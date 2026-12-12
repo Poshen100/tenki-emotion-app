@@ -400,7 +400,7 @@
   [
     'stateCard', 'stateDot', 'stateLine', 'stateSub', 'btnSingle', 'btnMulti', 'btnRepeat',
     'silentArea', 'logList', 'backdrop', 'entrySheet',
-    'entryPing', 'entrySymbol', 'entryCond', 'entryAge', 'entrySource', 'entryChips',
+    'entryPing', 'entrySymbol', 'entryCond', 'entryAge', 'entrySource', 'entryAnchor', 'entryChips',
     'entryNote', 'entryState', 'entryBand', 'entryReadingAge', 'entryRescan', 'entryEvidence',
     'entryDiscLabel', 'entryDiscRate', 'entryStrip', 'entryDiscipline', 'entryCadence', 'entryCost',
     'btnDismiss', 'btnEngage',
@@ -865,6 +865,21 @@
       node.textContent = c.text;
       el.entryChips.appendChild(node);
     });
+
+    // 錨點 —— 這則快訊的關鍵價位，加上他自己的協定要求的非接受門檻。
+    //
+    // 🔴 字句與計時條（`renderDecisionBar`）、`/v3/` 判定列
+    //    （`renderWatchAnchor`）**逐字相同**。三個面講同一筆決策。
+    // 🔴 沒帶 price 就整行空著（`.entry-anchor:empty` 收掉），絕不編一個
+    //    價位出來 —— 同 `.watch-anchor` 那條既有規則。
+    // 🔴 只認 `symbol`。算不出門檻（不認識的商品）就只印錨點，
+    //    判準在 `decision-outcome.js` 的 `nonAcceptanceThreshold()`。
+    var entrySym = typeof alert.symbol === 'string' ? alert.symbol : null;
+    var entryThr = window.TENKI_OUTCOME.nonAcceptanceThreshold(alert.price, entrySym);
+    el.entryAnchor.textContent = (typeof alert.price === 'number')
+      ? '關鍵價位 ' + formatLevel(alert.price)
+        + (entryThr === null ? '' : ' · 非接受門檻 ' + formatLevel(entryThr))
+      : '';
 
     el.entryNote.textContent = alert.note || '';
 
@@ -1373,8 +1388,24 @@
     // 牆鐘 —— 跟 /v3/ 讀同一個 startedAtMs，兩邊的時鐘不會各說各話。
     el.timerClock.textContent = formatClock(Math.max(0, Math.floor((Date.now() - m.startedAtMs) / 1000)));
     // 快訊沒帶 price 就整行空著 —— 寧可沒有錨點，也不編一個價位出來。
+    //
+    // 🔴 非接受門檻接在同一行，字句與 `/v3/` 判定列的 `renderWatchAnchor()`
+    //    **逐字相同**。這兩個面在描述同一筆決策，各寫一種講法就是這個 repo
+    //    付過三次學費的那件事（同一筆紀錄一頁 100%、另一頁 0%）。
+    // 🔴 只認 `symbol`，不退回 `m.name`（那是模板名，不是標的）——
+    //    判準在 `decision-outcome.js` 的 `nonAcceptanceThreshold()`，
+    //    算不出來就只印錨點，不印一個退回值。
+    // ⚠️ 這一行**會換行**（`.watch-anchor` 沒有 nowrap），而換行會讓整條
+    //    橫幅變高 → 事件鏈的底部預留跟著變。那是 ResizeObserver 在管的，
+    //    但守門的高度 fixture 必須跟著換成這個**更長**的形狀，
+    //    否則它守的是產品已經不會產生的版面（CLAUDE.md：上限類斷言
+    //    的 fixture 必須是最長／最壞形）。
+    var anchorSym = typeof m.symbol === 'string' ? m.symbol : null;
+    var anchorThr = window.TENKI_OUTCOME.nonAcceptanceThreshold(m.anchorPrice, anchorSym);
     el.watchAnchor.textContent = (typeof m.anchorPrice === 'number')
-      ? '關鍵價位 ' + formatLevel(m.anchorPrice) : '';
+      ? '關鍵價位 ' + formatLevel(m.anchorPrice)
+        + (anchorThr === null ? '' : ' · 非接受門檻 ' + formatLevel(anchorThr))
+      : '';
     el.timerBar.classList.add('show');
     if (!decisionBarTimer) decisionBarTimer = setInterval(renderDecisionBar, 1000);
   }

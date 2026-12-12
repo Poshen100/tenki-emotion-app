@@ -83,6 +83,79 @@ await page.waitForTimeout(900);
 checkTruthy('決策入口面板打開了',
   await page.evaluate(() => document.getElementById('entrySheet').className.includes('show')));
 
+// ── 抵達那一刻的錨點（founder 2026-12-11 黃金法則）──
+//
+// 🔴 **快訊響的那一刻正是危險區的起點**（低點 → 低點+5），所以兩個數字
+//    要在他按「進入決策」**之前**就看得到。這一段守的就是「之前」。
+// 🔴 這一行只說他自己的規則把線畫在哪，**不說該不該動手** ——
+//    一個帶判決的字（危險／建議／該不該買）會讓它變成進出場建議，
+//    而 TENKI 連價格都沒在看。
+{
+  const a = await page.evaluate(() => {
+    const el = document.getElementById('entryAnchor');
+    if (!el) return { missing: true };
+    const r = el.getBoundingClientRect();
+    const btn = document.getElementById('btnEngage').getBoundingClientRect();
+    const sheet = document.getElementById('entrySheet').getBoundingClientRect();
+    // 這一行正中心點得到的是它自己嗎（沒有被別的東西蓋住）
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return {
+      text: el.textContent,
+      h: +r.height.toFixed(1),
+      // 🔴 **不要用 `height / lineHeight` 算行數。** `lineHeight` 的計算值
+      //    可以是 `'normal'`（這一行就是），`parseFloat` 吃下去是 `NaN`，
+      //    而 NaN 的比較全是 false —— CLAUDE.md §22 記的正是這件事。
+      //    Range 的 client rects 一行一個，那是真的行框數，不是推的。
+      lines: (() => {
+        const rg = document.createRange();
+        rg.selectNodeContents(el);
+        return rg.getClientRects().length;
+      })(),
+      scrollW: el.scrollWidth,
+      clientW: el.clientWidth,
+      aboveBtn: +(btn.top - r.bottom).toFixed(1),
+      insideSheet: r.top >= sheet.top - 0.5 && r.bottom <= sheet.bottom + 0.5,
+      occluded: !(hit === el || el.contains(hit)),
+    };
+  });
+  checkTruthy('前提：抵達面板上有錨點這一行', a.missing !== true);
+  check('🔴 抵達時就印出關鍵價位與非接受門檻', a.text,
+    '關鍵價位 6,851.00 · 非接受門檻 6,856.00');
+  // 🔴 量「真的看得到」，不只量 textContent —— 這一輪已經踩過一次
+  //    （自己的 hidden=false 被父卡的閘蓋掉，而渲染函式回報成功）。
+  checkTruthy(`🔴 而且它真的有高度（${a.h}px）`, a.h > 0);
+  checkTruthy('🔴 沒有被任何東西蓋住', a.occluded === false);
+  checkTruthy('🔴 整行在面板範圍內（沒被切到面板外）', a.insideSheet === true);
+  // 🔴 這一行**沒有** nowrap，所以換行是正常的；要擋的是靜默截斷。
+  //    兩個量都留著：換行與截斷的症狀是相反的（PLAYBOOK §6）。
+  checkTruthy(`🔴 沒有靜默截斷（字 ${a.scrollW} ≤ 可用 ${a.clientW}）`, a.scrollW <= a.clientW);
+  checkTruthy(`前提：它目前是 ${a.lines} 行（換行可以，截斷不行）`, a.lines >= 1 && a.lines <= 2);
+  // 🔴 「在按鈕之前」是這一刀的全部重點。
+  checkTruthy(`🔴 排在「進入決策」上方（相距 ${a.aboveBtn}px）`, a.aboveBtn > 0);
+  // 🔴 不得有判決字眼。「危險區」是 founder 自己的話，但 TENKI 說出口
+  //    就成了進出場建議 —— 列在這裡是為了讓將來想加的人先看到這條。
+  const verdictWords = ['危險', '建議', '應該', '不要', '買進', '賣出', '可以進', '別進'];
+  check('🔴 錨點行不得出現任何判決字眼',
+    verdictWords.filter((w) => a.text.includes(w)), []);
+  // 🔴 跟計時條、判定列同一種講法 —— 三個面講同一筆決策，
+  //    連接詞或標籤漂掉就會讀成三件不同的事實。
+  checkTruthy('🔴 講法與另兩個面同一個形狀（關鍵價位 … · 非接受門檻 …）',
+    a.text.startsWith('關鍵價位 ') && a.text.includes(' · 非接受門檻 '));
+  // 🔴 沒帶價位 → 整行消失，不留一個空槽。量的是 `:empty{display:none}`
+  //    這個真的機制本身，不是繞過它。
+  const empty = await page.evaluate(() => {
+    const el = document.getElementById('entryAnchor');
+    const keep = el.textContent;
+    el.textContent = '';
+    const h = el.getBoundingClientRect().height;
+    const disp = getComputedStyle(el).display;
+    el.textContent = keep;
+    return { h: +h.toFixed(1), disp };
+  });
+  checkTruthy(`🔴 沒帶價位 → 整行不佔空間（高 ${empty.h}px、display ${empty.disp}）`,
+    empty.h === 0 && empty.disp === 'none');
+}
+
 await page.evaluate(() => document.getElementById('btnEngage').click());
 await page.waitForTimeout(700);
 // ⚠️ #tplList 的第一個 child 是 .tpl-head（表頭，沒有 listener）——
@@ -404,7 +477,11 @@ const strip = await page.evaluate(() => {
     hidden: a.hidden,
     text: a.textContent,
     lines: a.getClientRects().length,
-    btns: [...document.querySelectorAll('#watchJudge .wj-btn')].map((b) => {
+    // 🔴 `:not([hidden])` —— 上限那一問的第三顆鍵平常是 hidden 的。
+    //    但「靜靜排除掉」是 PLAYBOOK 擋過的東西，所以下面同時量
+    //    「平常**正好**兩顆」＋「#wjNone 平常 hidden」：排除本身要被守。
+    noneHidden: (() => { const n = document.getElementById('wjNone'); return !!n && n.hidden; })(),
+    btns: [...document.querySelectorAll('#watchJudge .wj-btn:not([hidden])')].map((b) => {
       const r = b.getBoundingClientRect();
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       return {
@@ -421,9 +498,185 @@ const strip = await page.evaluate(() => {
 check('關鍵價位出現在判定的那一刻', strip.hidden, false);
 checkTruthy(`關鍵價位顯示得出來（${strip.text}）`, /\d/.test(strip.text));
 check('關鍵價位只有 1 行', strip.lines, 1);
+check('🔴 平常判定列正好兩個出口（上限那一問的第三顆還沒出現）', strip.btns.length, 2);
+check('🔴 平常「沒有判定」是 hidden（不在 DOM 的可讀文字裡）', strip.noneHidden, true);
 strip.btns.forEach((b) => {
   check(`判定鍵「${b.t}」沒被遮住（命中 ${b.hit}，y=${b.cy}/${b.winH}）`, b.self, true);
   check(`判定鍵「${b.t}」只有 1 行`, b.lines, 1);
+});
+
+// ═══════════════════════════════════════════════
+// 進場前的確認（方法論 §7 step 3，founder 2026-12-11 的黃金法則）
+// ═══════════════════════════════════════════════
+// 快訊在 step 2 響，進場是 step 4；以前中間那道閘既沒有欄位也沒有畫面。
+const cf = await page.evaluate(() => {
+  const q = document.getElementById('wjConfirmQ');
+  const wrap = document.getElementById('wjConfirm');
+  const a = document.getElementById('wjAnchor');
+  const panel = document.getElementById('watchJudge');
+  return {
+    qShown: !!q && !q.hidden, qText: q ? q.textContent : null,
+    wrapShown: !!wrap && !wrap.hidden,
+    // 🔴 這一行是 nowrap + ellipsis，所以「只有 1 行」**驗不到截斷** ——
+    //    加了門檻之後字變長，會靜默吃掉尾巴而不是換行。量真寬度才看得見。
+    anchorTrunc: a ? a.scrollWidth > a.clientWidth : null,
+    anchorScroll: a ? a.scrollWidth : null, anchorClient: a ? a.clientWidth : null,
+    // 面板是 bottom 錨定、往上長的。多一列就多往上吃一截 Today 的內容 ——
+    // CSS 註解警告過「這個座標之所以安全，靠的是不透明的底板」。
+    panelTop: panel ? Math.round(panel.getBoundingClientRect().top) : null,
+    winH: window.innerHeight,
+    chips: [...wrap.querySelectorAll('.tp-chip')].map((c) => {
+      const r = c.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return {
+        t: c.textContent, v: c.getAttribute('data-confirm-value'),
+        picked: c.classList.contains('picked'),
+        lines: c.getClientRects().length,
+        self: c.contains(hit) || c === hit,
+        hit: hit ? (hit.id || hit.className || hit.tagName) : 'null(點在視窗外?)',
+      };
+    }),
+  };
+});
+check('確認那一題有可見的問句（不是三顆沒頭沒尾的晶片）', cf.qShown, true);
+check(`問句的字（${cf.qText}）`, cf.qText, '進場前看到的確認');
+check('確認晶片列出現在判定的那一刻', cf.wrapShown, true);
+check('🔴 錨點加了門檻之後沒有被靜默截斷'
+  + `（scrollWidth ${cf.anchorScroll} ≤ clientWidth ${cf.anchorClient}）`, cf.anchorTrunc, false);
+checkTruthy(`🔴 面板往上長之後整個還在視窗內（top=${cf.panelTop}/${cf.winH}）`,
+  cf.panelTop !== null && cf.panelTop >= 0);
+
+// 🔴 **窄螢幕掃一遍，不要只量設計寬度。** 390 量到的「沒截斷」只對 390 ——
+//    而 375（SE / mini）在很多手裡。這一行是 nowrap + ellipsis，不夠寬時
+//    會靜默吃掉尾巴（「非接受門檻 6,856.00」整段消失）而版面毫無異狀。
+//    ⚠️ 量的是**字的真實寬度**（量一份複製品），不是 `scrollWidth` ——
+//       `scrollWidth` 的下界就是 `clientWidth`，「相等」只證明塞得下，
+//       看不出剩多少餘裕，所以也看不出下一個寬度會不會爆。
+//    📏 實測（2026-12-11，字寬固定 312.3px）：360→餘裕 13.7、375→28.7、
+//       390→43.7、430→83.7。**地板大約在視窗 346px** —— 再窄就會吃掉
+//       「非接受門檻」整段。320px 的老機不在掃描裡（這個 app 的版面本來
+//       就不支援它），所以那個寬度不是回歸，是本來就超出範圍。
+const widthSweep = [];
+for (const w of [360, 375, 390, 430]) {
+  await page.setViewportSize({ width: w, height: 700 });
+  await page.waitForTimeout(120);
+  widthSweep.push(await page.evaluate((vw) => {
+    const a = document.getElementById('wjAnchor');
+    if (!a || a.hidden || !a.textContent.trim()) return { w: vw, measured: false };
+    const probe = document.createElement('span');
+    const cs = getComputedStyle(a);
+    probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;'
+      + `font:${cs.font};letter-spacing:${cs.letterSpacing}`;
+    probe.textContent = a.textContent;
+    document.body.appendChild(probe);
+    const textW = probe.getBoundingClientRect().width;
+    probe.remove();
+    return {
+      w: vw, measured: true,
+      client: a.clientWidth, textW: Math.round(textW * 10) / 10,
+      slack: Math.round((a.clientWidth - textW) * 10) / 10,
+      chipOverflow: [...document.querySelectorAll('#wjConfirm .tp-chip')]
+        .some((c) => c.scrollWidth > c.clientWidth),
+    };
+  }, w));
+}
+await page.setViewportSize({ width: 390, height: 700 });   // 後面的斷言靠它
+await page.waitForTimeout(120);
+widthSweep.forEach((m) => {
+  // 🔴 量不到 ＝ 失敗，不是「沒有截斷」。空字串配一句好消息是這一輪踩過的坑。
+  checkTruthy(`${m.w}px：量到了錨點的字`, m.measured);
+  if (!m.measured) return;
+  checkTruthy(`🔴 ${m.w}px：錨點沒被截斷（字 ${m.textW} ≤ 可用 ${m.client}，餘裕 ${m.slack}）`,
+    m.textW <= m.client);
+  check(`🔴 ${m.w}px：三顆確認晶片沒有溢出自己的框`, m.chipOverflow, false);
+});
+check('三顆確認晶片', cf.chips.map((c) => c.v),
+  ['acceptance', 'non_acceptance_protocol', 'not_yet_seen']);
+check('用的是他自己方法論的詞，不是改寫的白話', cf.chips.map((c) => c.t),
+  ['Acceptance', '非接受確認', '還沒看到']);
+check('🔴 一開始三顆都沒選（沒答就是沒答，不預選一個）',
+  cf.chips.map((c) => c.picked), [false, false, false]);
+cf.chips.forEach((c) => {
+  check(`確認晶片「${c.t}」沒被遮住（命中 ${c.hit}）`, c.self, true);
+  check(`確認晶片「${c.t}」只有 1 行`, c.lines, 1);
+});
+
+// ── 選取 / 再按一下取消（誤觸必須收得回來）──
+const pick = async (v) => {
+  await page.evaluate((val) => {
+    document.querySelector(`#wjConfirm .tp-chip[data-confirm-value="${val}"]`).click();
+  }, v);
+  await page.waitForTimeout(120);
+};
+await pick('not_yet_seen');
+const afterPick = await page.evaluate(() => ({
+  picked: [...document.querySelectorAll('#wjConfirm .tp-chip')]
+    .map((c) => c.classList.contains('picked')),
+  onSess: typeof sess !== 'undefined' && sess ? sess.fbdConfirmation : null,
+  // 離開 App 下單再回來靠的是這張跨頁快照。
+  marker: (() => {
+    try { return JSON.parse(localStorage.getItem('tenki.v6.activeDecision.v1')); }
+    catch (e) { return null; }
+  })(),
+}));
+check('選「還沒看到」只亮那一顆', afterPick.picked, [false, false, true]);
+check('選取進了 sess', afterPick.onSess, 'not_yet_seen');
+checkTruthy('🔴 選取進了跨頁快照（離開 App 下單再回來，選到的那顆還在）',
+  afterPick.marker && afterPick.marker.fbdConfirmation === 'not_yet_seen');
+checkTruthy('🔴 寫快照沒把同標的計數洗掉（用 syncActiveDecision 不是 writeActiveDecision）',
+  afterPick.marker && typeof afterPick.marker.sameSymbolUpdates === 'number'
+  && afterPick.marker.sameSymbolUpdates === 1);
+await pick('not_yet_seen');
+const afterUnpick = await page.evaluate(() => ({
+  picked: [...document.querySelectorAll('#wjConfirm .tp-chip')]
+    .map((c) => c.classList.contains('picked')),
+  onSess: typeof sess !== 'undefined' && sess ? sess.fbdConfirmation : null,
+}));
+check('🔴 再按一下取消（誤觸收得回來）', afterUnpick.picked, [false, false, false]);
+check('🔴 取消之後 sess 上是空的，不是留著上一個值', afterUnpick.onSess, null);
+
+// ── 🔴 沒答 → 紀錄上整個欄位不存在（不是 null，更不是補一個 not_yet_seen）──
+// 這一段在真的判定之前先用那支真函式驗一次，然後把 store 還原。
+// 判定之後頁面會導去 /decision-alert/，那邊沒有 saveV6Outcome 可以問。
+const absent = await page.evaluate(() => {
+  const KEY = 'tenki.alert.outcomes.v1';
+  const before = localStorage.getItem(KEY);
+  window.saveV6Outcome(
+    { watch: true, name: 'ES1!', symbol: 'ES1!', templateId: 'MANCINI_FBD', marks: 0, events: [] },
+    'judged_stood_down',
+  );
+  const r = (JSON.parse(localStorage.getItem(KEY)) || []).slice(-1)[0] || {};
+  const out = {
+    hasKey: Object.prototype.hasOwnProperty.call(r, 'fbdConfirmation'),
+    // 守望但沒有錨點 → `null`（有這個概念、沒有這個數字），不是整個欄位不見。
+    hasAnchorKey: Object.prototype.hasOwnProperty.call(r, 'anchorPrice'),
+    anchor: r.anchorPrice,
+  };
+  if (before === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, before);
+  return out;
+});
+check('🔴 沒答 → 紀錄上沒有 fbdConfirmation 這一欄', absent.hasKey, false);
+check('🔴 守望模式一定有 anchorPrice 這一欄（分得出「沒有錨點概念」）', absent.hasAnchorKey, true);
+check('🔴 守望但快訊沒帶價位 → null，不是整個欄位不見', absent.anchor, null);
+
+// ── 🔴 確認**不擋**判定：選了「還沒看到」兩顆判定鍵照樣按得下去 ──
+// TENKI 不看價格，也不替他的交易打分 —— 它記錄，不禁止。擋下去就從
+// 「他的日誌」變成「執行許可」，那是 compliance 紅線。
+await pick('not_yet_seen');
+const notGated = await page.evaluate(() => [...document.querySelectorAll('#watchJudge .wj-btn:not([hidden])')]
+  .map((b) => {
+    const r = b.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return {
+      t: b.textContent, disabled: b.disabled,
+      clickable: b.contains(hit) || b === hit,
+      hit: hit ? (hit.id || hit.className || hit.tagName) : 'null',
+    };
+  }));
+check('🔴 選了「還沒看到」之後出口還是那兩個（沒有多長出逃生門）', notGated.length, 2);
+notGated.forEach((b) => {
+  check(`🔴 選了「還沒看到」，判定鍵「${b.t}」仍然 enabled`, b.disabled, false);
+  check(`🔴 選了「還沒看到」，判定鍵「${b.t}」仍然點得到（命中 ${b.hit}）`, b.clickable, true);
 });
 
 await page.evaluate(() => window.judgeWatch('stood_down'));
@@ -457,6 +710,13 @@ check('🔴 判定不成立 → tradeResult 推導成 no_entry', rec.tradeResult
 check('🔴 而且這條路不問結果（區塊隱藏）',
   await page.evaluate(() => document.getElementById('resultTradeWrap').hasAttribute('hidden')), true);
 check('紀錄標上語意版本', rec.judgmentSchema, 'structure_watch_v1');
+// ── 進場前的確認（§7 step 3）──
+check('🔴 答了的確認真的寫進紀錄', rec.fbdConfirmation, 'not_yet_seen');
+// 🔴 以前錨點只活在跨頁標記裡，決策收掉就消失 —— 一筆寫著「還沒看到確認」
+//    的紀錄，事後沒人說得出那是哪一條價位。
+check('🔴 守望的那條價位進了紀錄（以前收掉就消失）', rec.anchorPrice, 6851);
+check('🔴 「還沒看到」＋「不成立·我不做」算紀律（§7 step 7 無觸發 → 不交易）',
+  await page.evaluate((t) => window.TENKI_OUTCOME.isDisciplined(t), rec.outcomeTag), true);
 checkTruthy('這筆算紀律', await page.evaluate((t) => window.TENKI_OUTCOME.isDisciplined(t), rec.outcomeTag));
 
 // 🔴 一筆決策只能有一筆紀錄。
@@ -2208,6 +2468,68 @@ console.log('\n── Runner 帳本（Session 詳情）──');
 }
 
 // ════════════════════════════════════════════════════════════════
+// 詳情頁的「進場前看到的確認」（§7 step 3）—— 寫得進去還要看得到
+// ════════════════════════════════════════════════════════════════
+// 🔴 這一段的存在理由是一個真的 bug：第一版把這一列塞在「結果回填」那張卡裡，
+//    而那張卡 `hidden = outcomeTag !== 'judged_entered'` —— 於是
+//    「還沒看到 ＋ 不成立·我不做」（方法論做對的那個配對）在畫面上永遠不存在，
+//    而渲染函式還一邊把自己的 `hidden` 設 false、一邊回報成功。
+//    所以下面每一條都**同時**量「自己的 hidden」與「真的有高度」。
+{
+  const cf = await ctx.newPage();
+  const cfErrors = [];
+  cf.on('pageerror', (e) => cfErrors.push(e.message));
+  const T_STOOD = Date.now() - 9 * 3600e3;   // 不成立 + 還沒看到（曾經整張卡不見）
+  const T_ENTER = Date.now() - 8 * 3600e3;   // 進場 + Acceptance
+  const T_NONE = Date.now() - 7 * 3600e3;    // 進場 + 沒答 → 整張卡不顯示
+  await cf.addInitScript(([key, a, b, c]) => {
+    if (localStorage.getItem('__cfseeded')) return;
+    localStorage.setItem('__cfseeded', '1');
+    localStorage.setItem(key, JSON.stringify([
+      { ts: a, symbol: 'ES1!', templateId: 'MANCINI_FBD', outcomeTag: 'judged_stood_down',
+        tradeResult: 'no_entry', durationSec: 60, marks: 0, events: [],
+        anchorPrice: 6851, fbdConfirmation: 'not_yet_seen' },
+      { ts: b, symbol: 'ES1!', templateId: 'MANCINI_FBD', outcomeTag: 'judged_entered',
+        tradeResult: 'pending', durationSec: 90, marks: 0, events: [],
+        anchorPrice: 7223, fbdConfirmation: 'acceptance' },
+      { ts: c, symbol: 'ES1!', templateId: 'MANCINI_FBD', outcomeTag: 'judged_entered',
+        tradeResult: 'pending', durationSec: 90, marks: 0, events: [], anchorPrice: 7223 },
+    ]));
+  }, ['tenki.alert.outcomes.v1', T_STOOD, T_ENTER, T_NONE]);
+  await cf.goto(`${base}/v3/#session`, { waitUntil: 'domcontentloaded' });
+  await cf.waitForTimeout(1800);
+  const readConfirm = async (ts) => cf.evaluate((t) => {
+    openSessionDetail(t);
+    const row = document.getElementById('sdConfirmRow');
+    const r = row ? row.getBoundingClientRect() : null;
+    return {
+      // 🔴 兩個都量：`hidden` 是**我自己**的閘，高度才證明它真的在畫面上。
+      ownHidden: row ? row.hidden : '(沒有這個節點)',
+      hasHeight: !!r && r.height > 0,
+      text: row ? row.textContent.replace(/\s+/g, ' ').trim() : '',
+    };
+  }, ts);
+
+  const stood = await readConfirm(T_STOOD);
+  check('🔴 「不成立·我不做」那一筆也看得到確認（它自己的閘是開的）', stood.ownHidden, false);
+  check('🔴 而且它真的有高度（曾經因為父卡 hidden 而整張不見）', stood.hasHeight, true);
+  checkTruthy(`「還沒看到」＋錨點都說出來（${stood.text}）`,
+    /還沒看到/.test(stood.text) && /6,851\.00/.test(stood.text));
+
+  const entered = await readConfirm(T_ENTER);
+  check('進場那一筆看得到', [entered.ownHidden, entered.hasHeight], [false, true]);
+  checkTruthy(`Acceptance ＋ 錨點（${entered.text}）`,
+    /Acceptance/.test(entered.text) && /7,223\.00/.test(entered.text));
+
+  const none = await readConfirm(T_NONE);
+  check('🔴 沒答 → 整張卡不顯示（不印「—」，也不印「還沒看到」）', none.ownHidden, true);
+  check('🔴 而且畫面上真的沒有它', none.hasHeight, false);
+
+  check('🔴 這一頁沒有任何 page error', cfErrors, []);
+  await cf.close();
+}
+
+// ════════════════════════════════════════════════════════════════
 // Session 清單的「下面還有」—— 它報的是事實，不是裝飾
 // ════════════════════════════════════════════════════════════════
 // founder 2026-11-09 實走：「這個頁面無法上下滑動，最下方 Mancini-FBD 被遮擋」。
@@ -2415,12 +2737,42 @@ console.log('\n── 底部浮動計時條（收起要離開畫面、顯示不�
   await bottomPage.addStyleTag({ content: `:root{--safe-b:${SAFE_BOTTOM}px}.timer-bar{transition:none !important}` });
   await bottomPage.waitForTimeout(1200);
 
+  // 🔴 **錨點那一行先問產品，不要自己打字。**
+  //    這組 fixture 是寫死的字串，而它守的是**上限類**的東西（收起來露幾
+  //    像素、蓋不蓋住事件鏈）—— 一旦 `renderDecisionBar()` 產生的字變長，
+  //    這整段就在守一個產品已經不會產生的版面，而且照樣全綠。
+  //    2026-12-11 實際發生：錨點加上「· 非接受門檻」之後，fixture 的
+  //    `關鍵價位 5,812.25` 只剩真實長度的一半。
+  //    所以先種一筆進行中的決策、重載、**讀畫面上真的那一行**，拿它當 fixture。
+  const realAnchor = await bottomPage.evaluate(async () => {
+    const now = Date.now();
+    localStorage.setItem('tenki.v6.activeDecision.v1', JSON.stringify({
+      symbol: 'ES1!', name: 'Mancini FBD',
+      startedAtMs: now - 30_000, expiresAtMs: now + 30 * 60_000,
+      anchorPrice: 5812.25,
+    }));
+    return true;
+  });
+  checkTruthy('前提：種得進去那筆進行中的決策', realAnchor === true);
+  await bottomPage.reload({ waitUntil: 'domcontentloaded' });
+  await bottomPage.addStyleTag({ content: `:root{--safe-b:${SAFE_BOTTOM}px}.timer-bar{transition:none !important}` });
+  await bottomPage.waitForTimeout(900);
+  const anchorFromProduct = await bottomPage.evaluate(
+    () => document.getElementById('watchAnchor').textContent);
+  // 🔴 空字串是 renderer 沒跑（或錨點被擋掉）—— 那會讓下面整組 fixture 退回
+  //    「沒有錨點」的矮形狀，而這一段的全部意義就是量最高的那一種。
+  //    「量不到」必須是硬失敗，不是靜靜走過去。
+  checkTruthy(`🔴 真 renderer 產出的錨點行（${JSON.stringify(anchorFromProduct)}）`,
+    typeof anchorFromProduct === 'string' && anchorFromProduct.length > 0);
+  check('🔴 門檻跟 /v3/ 判定列逐字同一種講法（錨點 + 該商品偏移）',
+    anchorFromProduct, '關鍵價位 5,812.25 · 非接受門檻 5,817.25');
+
   // 四種真實內容組合 → 四種高度。上限類的斷言要用**最壞形**，不是「一般」那個。
   const CASES = [
     ['只有時鐘列', { anchor: '', back: false, update: '' }],
     ['預設（＋回程提示）', { anchor: '', back: true, update: '' }],
-    ['有關鍵價位', { anchor: '關鍵價位 5,812.25', back: true, update: '' }],
-    ['再加一行更新', { anchor: '關鍵價位 5,812.25', back: true, update: '價位再次觸發 · 已聚合' }],
+    ['有關鍵價位', { anchor: anchorFromProduct, back: true, update: '' }],
+    ['再加一行更新', { anchor: anchorFromProduct, back: true, update: '價位再次觸發 · 已聚合' }],
   ];
   const peeks = [];
   const overlaps = [];
@@ -2455,6 +2807,288 @@ console.log('\n── 底部浮動計時條（收起要離開畫面、顯示不�
   check('🔴 計時條顯示時不蓋住事件鏈（四種高度）', overlaps, []);
   await bottomPage.close();
 }
+
+// ════════════════════════════════════════════════════════════════
+// 上限到了「先問一句再收」（founder 2026-12-11）
+// ════════════════════════════════════════════════════════════════
+// 在這之前，等到上限的那一筆一律靜靜記成「沒有做出判定」＝ 不算紀律。
+// 可是「我等了、Acceptance 沒來、所以我不做」正是方法論 §7 第 7 步
+// （無觸發 → 不交易）—— 系統運作得最好的樣子被記成了違規。
+//
+// 兩個入口都要守，而它們的閘不一樣：
+//   A. running interval（人就在畫面前）—— 沒有日期閘。
+//   B. resumeActiveDecision()（App 被清出記憶體之後回來）—— **只問今天**。
+//
+// 🔴 這一段最容易靜默壞掉的地方不是「有沒有問」，是**那個數字**：
+//    底座印的是 `elapsed`，而 iOS 凍住背景分頁的 setInterval 之後它量的是
+//    「他隔多久才把 App 打開」（實測 41:20）。所以下面直接驗畫面上沒有數字。
+console.log('\n── 上限到了先問一句再收 ──');
+{
+  const cp = await ctx.newPage();
+  const cpErrors = [];
+  cp.on('pageerror', (e) => cpErrors.push(e.message));
+  await cp.setViewportSize({ width: 390, height: 700 });
+  await cp.goto(`${base}/v3/`, { waitUntil: 'domcontentloaded' });
+  await cp.waitForFunction(() => !document.getElementById('tenki-splash'), null, { timeout: 15000 });
+
+  // ── A. 人就在畫面前：真的起跑一筆守望決策，再把起跑時刻往回撥過上限 ──
+  // 🔴 不是直接呼叫 askCeilingClosure() —— 那會驗到我自己的函式而不是
+  //    「interval 真的會走到那個出口」。往回撥 startedAtMs 是**真 elapsed**
+  //    的來源（elapsedNow() 讀它），跟 iOS 回前景時的情況同一個形狀。
+  const started = await cp.evaluate(() => {
+    // 守望 ＝ Lab 開關開 **且** 當前模板是交易者模板（watchMode() 的兩個條件）。
+    localStorage.setItem('tenki.v6.decisionDiscipline.v1', '1');
+    localStorage.setItem('tenki.v6.lastTemplate.v1', 'MANCINI_FBD');
+    localStorage.removeItem('tenki.alert.outcomes.v1');
+    localStorage.removeItem('tenki.v6.activeDecision.v1');
+    return true;
+  });
+  checkTruthy('前提：守望開關打得開', started);
+  await cp.reload({ waitUntil: 'domcontentloaded' });
+  await cp.waitForFunction(() => !document.getElementById('tenki-splash'), null, { timeout: 15000 });
+  const liveOk = await cp.evaluate(() => {
+    // idle → ready → running
+    window.nextState(); window.nextState();
+    return typeof sess !== 'undefined' && !!sess && !!sess.watch;
+  });
+  check('🔴 前提：這一筆真的是守望模式（否則整段守的是倒數模板）', liveOk, true);
+
+  // ⚠️ 等一拍 interval 再量。`setState('running')` 先跑 renderFdcb()，而那一支在
+  //    守望模式下仍然寫倒數模板的段標籤（實測第一秒印 'Observe'）——
+  //    一秒後 tickFdcb() 才把它改成守望的字。那一秒的瑕疵是既有的，不在這一刀裡。
+  await cp.waitForTimeout(1200);
+  const beforeAsk = await cp.evaluate(() => ({
+    seg: document.getElementById('fdcbSeg').textContent,
+    asked: !!(sess && sess.ceilingAsked),
+    noneHidden: document.getElementById('wjNone').hidden,
+    qHidden: document.getElementById('wjCeilingQ').hidden,
+  }));
+  check('還沒到上限時底座照舊', beforeAsk.seg, '結構守望 · 點一下判定');
+  check('還沒到上限時沒有那一問', [beforeAsk.asked, beforeAsk.noneHidden, beforeAsk.qHidden],
+    [false, true, true]);
+
+  // 往回撥 31 分鐘（上限 30 分）。interval 每秒跑一次，等兩拍。
+  await cp.evaluate(() => { sess.startedAtMs -= 31 * 60 * 1000; });
+  await cp.waitForTimeout(2300);
+
+  const asked = await cp.evaluate(() => {
+    const panel = document.getElementById('watchJudge');
+    const q = document.getElementById('wjCeilingQ');
+    const none = document.getElementById('wjNone');
+    const vis = [...document.querySelectorAll('#watchJudge .wj-btn:not([hidden])')];
+    const box = (el) => { const r = el.getBoundingClientRect(); return { h: Math.round(r.height), w: Math.round(r.width) }; };
+    return {
+      open: panel.classList.contains('open'),
+      asked: !!(sess && sess.ceilingAsked),
+      qText: q.textContent,
+      qLines: q.getClientRects().length,
+      qTrunc: q.scrollWidth > q.clientWidth,
+      nShown: !none.hidden && none.getBoundingClientRect().height > 0,
+      time: document.getElementById('fdcbTime').textContent,
+      seg: document.getElementById('fdcbSeg').textContent,
+      // 三顆出口的長相：同高、同底色、同邊框粗細 ＝ 等重（公平訂閱那條的同一個精神）
+      btnTexts: vis.map((b) => b.textContent),
+      heights: vis.map((b) => box(b).h),
+      bgs: vis.map((b) => getComputedStyle(b).backgroundColor),
+      opacities: vis.map((b) => getComputedStyle(b).opacity),
+      // 🔴 等重也包含「沒有一顆被語意色標起來」：三顆的 color 要一樣
+      colors: vis.map((b) => getComputedStyle(b).color),
+      // 面板不得蓋住底座（它是 bottom 錨定、往上長的）
+      panelBottom: Math.round(panel.getBoundingClientRect().bottom),
+      dockTop: Math.round(document.getElementById('fdcb').getBoundingClientRect().top),
+      // 時鐘真的停了嗎 —— interval 被清掉才算停
+      intervalCleared: typeof runningInterval !== 'undefined' && runningInterval === null,
+      // 🔴 安全網：還沒答之前標記**不得**被清掉（頁面死掉要靠它收成紀錄）
+      markerAlive: !!localStorage.getItem('tenki.v6.activeDecision.v1'),
+      marks: sess.marks,
+    };
+  });
+  check('🔴 A. interval 真的走到「先問一句」而不是直接收', [asked.open, asked.asked], [true, true]);
+  check('那一問的字就是問「剛剛那一段你做了什麼」', asked.qText, '上限到了 — 剛剛那一段你做了什麼');
+  check('🔴 那一問只有 1 行而且沒被截斷（nowrap + ellipsis 會靜默吃尾巴）',
+    [asked.qLines, asked.qTrunc], [1, false]);
+  check('🔴 第三顆出口真的在畫面上（不是只有 hidden=false）', asked.nShown, true);
+  check('三個出口，一個都不少', asked.btnTexts, ['成立 · 我進場了', '不成立 · 我不做', '沒有判定']);
+  check('🔴 **畫面上沒有數字** —— elapsed 這時量的是「他隔多久才開 App」', asked.time, '上限到了');
+  check('底座那一列說得出下一步在哪裡', asked.seg, '點一下補答');
+  check('🔴 時鐘真的停了（interval 清掉，不是只有畫面不更新）', asked.intervalCleared, true);
+  check('🔴 三個出口等高（等重）', new Set(asked.heights).size, 1);
+  check('🔴 三個出口同底色（沒有一顆被做暗或做亮）', new Set(asked.bgs).size, 1);
+  check('🔴 三個出口同不透明度', new Set(asked.opacities).size, 1);
+  check('🔴 三個出口同字色（沒有語意色替他的交易打分）', new Set(asked.colors).size, 1);
+  checkTruthy(`🔴 那一問的面板不蓋住底座（面板底 ${asked.panelBottom} ≤ 底座頂 ${asked.dockTop}）`,
+    asked.panelBottom <= asked.dockTop);
+  check('🔴 還沒答之前跨頁標記還活著（頁面死掉的安全網）', asked.markerAlive, true);
+
+  // 🔴 上限之後不得再長出標記：時鐘停了，再記下去的 `t` 會寫一個超過上限的時刻。
+  const afterMark = await cp.evaluate(() => { window.logEvent(); return sess.marks; });
+  check('🔴 上限那一問掛著時「標記」是惰性的', afterMark, asked.marks);
+
+  // 🔴 補答「不成立 · 我不做」—— 這一筆以前是 0% 紀律，現在是 100%，
+  //    而這正是要跟 founder 說清楚的那件事：答題會讓紀律可以回溯取得。
+  await cp.evaluate(() => { document.querySelector('#watchJudge .wj-out').click(); });
+  await cp.waitForTimeout(600);
+  const rec = await cp.evaluate(() => {
+    const all = JSON.parse(localStorage.getItem(window.TENKI_OUTCOME.STORE_KEY)) || [];
+    const r = all[all.length - 1];
+    return {
+      tag: r.outcomeTag,
+      endedBy: r.endedBy,
+      dur: r.durationSec,
+      hasDurKey: Object.prototype.hasOwnProperty.call(r, 'durationSec'),
+      src: r.judgedAtSource,
+      ceiling: window.TENKI_OUTCOME.endedByCeiling(r),
+      atCeiling: window.TENKI_OUTCOME.judgedAtCeiling(r),
+      disciplined: window.TENKI_OUTCOME.isDisciplined(r.outcomeTag),
+      markerGone: !localStorage.getItem('tenki.v6.activeDecision.v1'),
+    };
+  });
+  check('🔴 補答「我不做」記成做出判定（§7 第 7 步，不是違規）', rec.tag, 'judged_stood_down');
+  check('🔴 而且它算紀律 —— 答題會讓紀律可以回溯取得', rec.disciplined, true);
+  check('🔴 撞上限是時間的事實：endedBy 照樣標 ceiling', rec.endedBy, 'ceiling');
+  check('🔴 durationSec 是 null 而不是 41:20（也不是夾到 30:00）', rec.dur, null);
+  check('   而且那一欄真的存在（分得出「沒有這一欄」）', rec.hasDurKey, true);
+  check('🔴 endedByCeiling() 已經不問 outcomeTag 了', rec.ceiling, true);
+  check('🔴 判定來源標成補答（補答 ≠ 當場按，同 enteredAtSource 的紀律）',
+    rec.src, 'ceiling_prompt');
+  check('🔴 judgedAtCeiling() 認得它', rec.atCeiling, true);
+  check('收束之後跨頁標記才清掉', rec.markerGone, true);
+
+  // 🔴 讀端：以前這一筆的副標會印「超過 30:00 未判定」—— 他明明答了「我不做」。
+  //    `endedByCeiling` 對「補答過」與「沒答」兩種都真，所以副標不能只問它。
+  const sub = await cp.evaluate(() => {
+    location.hash = '#session';
+    const all = JSON.parse(localStorage.getItem(window.TENKI_OUTCOME.STORE_KEY)) || [];
+    openSessionDetail(all[all.length - 1].ts);
+    return document.getElementById('sdSubtitle').textContent;
+  });
+  checkTruthy(`🔴 詳情副標不再說「未判定」（${sub}）`, !/未判定/.test(sub));
+  checkTruthy(`🔴 而且它說得出那是上限到了才判定的（${sub}）`, /上限到了才判定/.test(sub));
+  checkTruthy(`🔴 不等式照舊 —— 我們知道它超過上限，不知道他考慮了多久（${sub}）`,
+    /超過 30:00/.test(sub));
+
+  // ── 「沒有判定」那一顆：合法組合，但不是「補答一個判定」 ──
+  await cp.evaluate(() => {
+    localStorage.removeItem(window.TENKI_OUTCOME.STORE_KEY);
+  });
+  await cp.reload({ waitUntil: 'domcontentloaded' });
+  await cp.waitForFunction(() => !document.getElementById('tenki-splash'), null, { timeout: 15000 });
+  const guard = await cp.evaluate(() => {
+    window.nextState(); window.nextState();
+    const before = STATES[stateIdx];
+    // 🔴 平常按不到那顆，連程式呼叫也要擋 —— 一個「什麼都不是」的出口
+    //    如果平常也按得到，它就是逃生門，而逃生門會把判定整個抽空。
+    window.judgeWatch('abandoned');
+    return { before, after: STATES[stateIdx] };
+  });
+  check('🔴 沒到上限時 judgeWatch("abandoned") 是惰性的（不是逃生門）',
+    [guard.before, guard.after], ['running', 'running']);
+
+  await cp.evaluate(() => { sess.startedAtMs -= 31 * 60 * 1000; });
+  await cp.waitForTimeout(2300);
+  await cp.evaluate(() => { document.getElementById('wjNone').click(); });
+  await cp.waitForTimeout(600);
+  const noneRec = await cp.evaluate(() => {
+    const all = JSON.parse(localStorage.getItem(window.TENKI_OUTCOME.STORE_KEY)) || [];
+    const r = all[all.length - 1];
+    return {
+      tag: r.outcomeTag, src: r.judgedAtSource,
+      atCeiling: window.TENKI_OUTCOME.judgedAtCeiling(r),
+      ceiling: window.TENKI_OUTCOME.endedByCeiling(r),
+      disciplined: window.TENKI_OUTCOME.isDisciplined(r.outcomeTag),
+    };
+  });
+  check('「沒有判定」寫的是沒有判定（不替他補一個）', noneRec.tag, 'abandoned_no_judgment');
+  check('🔴 但它標了來源 —— 他看到那一問並且答了', noneRec.src, 'ceiling_prompt');
+  check('🔴 judgedAtCeiling() 回 false：確認沒有判定 ≠ 補答一個判定',
+    noneRec.atCeiling, false);
+  check('它仍然是上限收的', noneRec.ceiling, true);
+  check('🔴 答了「沒有判定」不會因此變成紀律', noneRec.disciplined, false);
+  // 🔴 這一筆的副標**應該**還是「未判定」—— 那句話對它是真的。
+  //    兩個方向都要驗，不然上面那條只證明了「我把字換掉了」。
+  const noneSub = await cp.evaluate(() => {
+    location.hash = '#session';
+    const all = JSON.parse(localStorage.getItem(window.TENKI_OUTCOME.STORE_KEY)) || [];
+    openSessionDetail(all[all.length - 1].ts);
+    return document.getElementById('sdSubtitle').textContent;
+  });
+  checkTruthy(`🔴 答了「沒有判定」的那一筆副標照舊說「未判定」（${noneSub}）`,
+    /未判定/.test(noneSub) && !/上限到了才判定/.test(noneSub));
+
+  await cp.close();
+  check('🔴 這一頁沒有任何 page error', cpErrors, []);
+}
+
+// ── B. resumeActiveDecision()：只問今天 ──
+// 🔴 「只算今天」的依據是 §4：隔天他已經想不起來細節，一條會翻舊帳的提醒
+//    會變成催辦。判準借 openRecordCount() 用的同一個 resolveTradingDayKey。
+console.log('\n── 回來得太晚：上限那一問只問今天 ──');
+{
+  const mk = (startedAtMs) => ({
+    startedAtMs,
+    expiresAtMs: startedAtMs + 30 * 60 * 1000,
+    symbol: 'ES1!', templateId: 'MANCINI_FBD', name: 'ES1!',
+    originAlertId: null, anchorPrice: 6851, alertAt: startedAtMs,
+    watch: true, marks: 0, events: [], awayCount: 0, awayMs: 0,
+    awayUnbounded: false, hiddenAtMs: null, fbdConfirmation: null,
+  });
+
+  const resumeCase = async (ageMs, label) => {
+    const rp2 = await ctx.newPage();
+    const errs = [];
+    rp2.on('pageerror', (e) => errs.push(e.message));
+    await rp2.setViewportSize({ width: 390, height: 700 });
+    await rp2.addInitScript(([k, ok, m]) => {
+      localStorage.setItem('tenki.v6.decisionDiscipline.v1', '1');
+      localStorage.setItem('tenki.v6.lastTemplate.v1', 'MANCINI_FBD');
+      localStorage.setItem(k, JSON.stringify(m));
+      localStorage.removeItem(ok);
+    }, ['tenki.v6.activeDecision.v1', 'tenki.alert.outcomes.v1', mk(Date.now() - ageMs)]);
+    await rp2.goto(`${base}/v3/`, { waitUntil: 'domcontentloaded' });
+    await rp2.waitForFunction(() => !document.getElementById('tenki-splash'), null, { timeout: 15000 });
+    await rp2.waitForTimeout(1200);
+    const out = await rp2.evaluate(([started, now]) => {
+      const all = JSON.parse(localStorage.getItem(window.TENKI_OUTCOME.STORE_KEY)) || [];
+      const r = all[all.length - 1] || null;
+      return {
+        asked: document.getElementById('watchJudge').classList.contains('open')
+          && !document.getElementById('wjCeilingQ').hidden,
+        // 🔴 兩個日期都印出來。n=2 的平手靜靜選一邊是 PLAYBOOK 擋過的東西。
+        startedDay: window.TENKI_OUTCOME.resolveTradingDayKey(started),
+        today: window.TENKI_OUTCOME.resolveTradingDayKey(now),
+        wrote: !!r,
+        tag: r ? r.outcomeTag : null,
+        hasSrcKey: r ? Object.prototype.hasOwnProperty.call(r, 'judgedAtSource') : null,
+        dur: r ? r.durationSec : null,
+      };
+    }, [Date.now() - ageMs, Date.now()]);
+    await rp2.close();
+    check(`${label}：這一頁沒有 page error`, errs, []);
+    return out;
+  };
+
+  // 今天（31 分鐘前）。⚠️ ET 午夜後 31 分鐘內「overdue 又是今天」不存在 ——
+  // 那不是測試的瑕疵而是現實，所以期待值跟著量到的那一天走，兩個日期都印出來。
+  const sameDayCase = await resumeCase(31 * 60 * 1000, '今天那一支');
+  const expectAsk = sameDayCase.startedDay === sameDayCase.today;
+  check(`🔴 31 分鐘前起跑（ET ${sameDayCase.startedDay}，今天 ${sameDayCase.today}）→ ${expectAsk ? '問' : '不問'}`,
+    sameDayCase.asked, expectAsk);
+  if (expectAsk) {
+    check('🔴 還在問的時候**先不寫紀錄**（寫了就等於替他答了）', sameDayCase.wrote, false);
+  } else {
+    check('不是今天 → 靜靜收成沒有做出判定', sameDayCase.tag, 'abandoned_no_judgment');
+  }
+
+  // 前天（48 小時前）—— 這一支跟時鐘無關，一定不是今天。
+  const oldCase = await resumeCase(48 * 3600e3, '翻舊帳那一支');
+  check(`🔴 48 小時前起跑（ET ${oldCase.startedDay}，今天 ${oldCase.today}）→ 不問，直接收`,
+    oldCase.asked, false);
+  check('而且它真的被記下來了（決策不得憑空消失）', oldCase.tag, 'abandoned_no_judgment');
+  check('🔴 沒答過就沒有 judgedAtSource 這一欄（不寫 null、不寫預設值）',
+    oldCase.hasSrcKey, false);
+  check('🔴 durationSec 是 null —— 48 小時不是他考慮的時間', oldCase.dur, null);
+}
+
 
 check('整條鏈走完沒有任何 page error', pageErrors, []);
 

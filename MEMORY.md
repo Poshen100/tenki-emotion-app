@@ -28,6 +28,157 @@
      勿刪、勿移動、勿複製第二份：`scripts/verify.sh` 驗它恰好出現一次、
      而且排在所有條目之前。它的存在理由見協議第 1 條。 -->
 
+# 2026-12-11 Session Update（上限到了先問一句再收）
+
+**做了什麼**（founder「上限到了先問一句再收，做這個」）：
+1. `endedByCeiling()` 脫離 `outcomeTag` —— 撞上限是時間的事實，跟他最後答了什麼無關。
+2. 新增 `judgedAtSource: 'ceiling_prompt'` 契約 ＋ `judgedAtCeiling()`（要撞上限 **且** 真有判定）。
+3. 判定列多一行問句（「上限到了 — 剛剛那一段你做了什麼」）與第三個出口「沒有判定」。
+4. 兩個入口都改走 `askCeilingClosure()`：running interval（無日期閘）、
+   `resumeActiveDecision()` 的 overdue 支（**只問今天**，ET 交易日）。
+5. 底座在那一刻**不印數字**（寫「上限到了」）、時鐘停掉、標記惰性、跨頁標記留著當安全網。
+6. 詳情副標不再對補答過的那一筆說「未判定」。
+7. 守門 +40 餘條（`preview-decision-chain.mjs` 新段）。
+
+**踩到／學到**
+- 🔴 **推導函式靠「另一個欄位只有一個可能值」才成立 = 一顆定時炸彈。**
+  `endedByCeiling` 問 `outcomeTag`，在只有一條路的年代是對的；多一個出口的那天
+  它會讓 **41:20** 寫進 `durationSec`，而且不會有任何錯誤。已進 PLAYBOOK §6。
+- 🔴 **「補答」必須跟「當場按」分得開。** 同 `enteredAtSource` 的既有紀律。
+  `judgedAtCeiling` 刻意要兩個條件 —— 「答了沒有判定」是合法組合，但不是補答一個判定。
+- 🔴 **這一刀會改一個 founder 會看的數字**：同一筆從 0% 紀律變 100%。
+  那是他自己的回報、標了來源，但不得當成純顯示改動 —— 已當面講。
+- ⚠️ harness 的「overdue 又是今天」在 ET 午夜後 30 分鐘內現實上不存在。
+  期待值跟著量到的那一天走，**兩個日期都印**；不依賴時鐘的那半（48 小時前）單獨一條。
+- ⚠️ 既有瑕疵（這一刀沒修）：守望決策起跑後**第一秒**底座印倒數模板的段標籤
+  （實測 'Observe'），一秒後 `tickFdcb()` 才蓋成守望的字。
+
+**下次接手點**
+- 🔴 **founder only**：真的觸發一次 TradingView 快訊（收到 → 推播送出 → 手機響）。
+- PR #323（`[制度變更]`，`?v=` 閘）綠燈等 founder merge（🟡 級）。
+- `/v3/` 底座那一列要不要也印錨點 —— 三欄固定寬＋`preview-fdcb.mjs` 鎖著幾何，不是一行能加的。
+- `docs/research/PLAN-BINDING-2026-12.md` 刀 2（盤前計劃清單）／刀 3（Premium 縱向句）仍是提案。
+
+---
+
+# 2026-12-11 Session Update（三個面講同一筆決策 —— 門檻擴到抵達面板與計時條）
+
+**做了什麼**（founder「好」＋「也開PR」）：
+1. 計時條的錨點行補上非接受門檻；抵達面板第一次印出任何價格
+   （`alert.price` 以前在物件裡躺著沒人用）。三個面字句逐字相同。
+2. 修掉我上一刀寫的 `sess.symbol || sess.name` —— `name` 是**模板名**。
+3. `?v=alert52 → alert53`。
+4. 把「改了資產必 bump `?v=`」做成閘（`scripts/check-asset-versions.mjs`），
+   走獨立的 `[制度變更]` 分支（🟡 級，founder merge）。
+
+**教訓（都進了 PLAYBOOK）**：
+
+🔴 **寫死文字的 fixture 守不住上限類的斷言。** 計時條那一段把錨點寫成
+`'關鍵價位 5,812.25'`，繞過真的 renderer，而它守的是「收起來露幾像素、
+蓋不蓋住事件鏈」。加了門檻之後那個字串只剩真實長度的一半 ——
+整段會變成在守一個產品已經不會產生的版面，**而且照樣全綠**。
+改法：種一筆進行中的決策 → 重載 → 讀畫面上真的那一行當 fixture，
+並且「讀到空字串」是硬失敗（退回矮形狀正是這段最不該發生的事）。
+
+🔴 **`height / parseFloat(lineHeight)` 算行數會回 NaN。** 計算值可以是
+`'normal'`。這次它讓斷言變紅（NaN 的比較全 false，`1 <= NaN` 也 false），
+所以沒有靜靜放過 —— 但 §22 記的是它也可能掉進最鼓舞人心的那一支。
+量真的東西：`Range.getClientRects().length` 一行一個。
+
+🔴 **三個面講同一筆決策，就不能各有一種講法。** 這個 repo 為此付過三次
+學費（同一筆紀錄一頁 100%、另一頁 0%）。現在 harness 直接驗形狀
+（`startsWith('關鍵價位 ')` ＋ `includes(' · 非接受門檻 ')`）。
+
+⚠️ **刻意沒做**：抵達面板不印「危險區」。那是 founder 自己的話，但
+TENKI 說出口就成了進出場建議，而它連價格都沒在看。harness 有一條掃
+判決字眼（危險／建議／應該／不要／買進／賣出）。要加需 founder 另外拍板。
+
+**下次接手點**：`/decision-alert/` 的真實 TradingView 快訊實走（L1 唯一
+還沒證明的一段）；`docs/research/PLAN-BINDING-2026-12.md` 的刀 2（盤前
+計劃清單）與刀 3（Premium 縱向句子）仍是提案。
+
+# 2026-12-11 Session Update（改了共用 JS 卻沒 bump `?v=` —— 同一條規則第二次被破）
+
+**做了什麼**：把 `?v=do17` → `do18`（`v6/index.html` 與 `decision-alert.html` 兩頁）。
+
+**怎麼發現的**：push 完去抓 branch preview 的 `/v3/` HTML 驗新標記在不在，
+順手看到 `<script src="/preview/decision-outcome.js?v=do17">` —— 而我這一輪
+**改過** `decision-outcome.js`（加了 FBD 確認的鏡射）。不是測試抓到的，
+是在驗別的東西時眼角瞄到的。
+
+**為什麼要緊**：新 HTML 的 `renderWatchAnchor()` 頂層就呼叫
+`window.TENKI_OUTCOME.nonAcceptanceThreshold()`。回訪者（尤其 PWA）拿到
+快取的舊 JS 時那個函式不存在 → TypeError → `openWatchJudge()` 整個拋，
+**判定面板開不起來**。而本機、CI、harness 全都不會紅：它們每次都是全新載入。
+
+🔴 **這條規則 PLAYBOOK 第 800 行早就有了**（「改 preview JS 必 bump `?v=`
+成新字串」），而且那一條自己就記著 2026-08-01 漏過一次。所以這是**第二次**。
+按 CLAUDE.md 的 compound learning，第二次不該再寫第三段散文 ——
+該讓 gate 機械性抓到：
+> 對每一個被 `?v=` 引用的 preview 資產，若該檔相對 main 有改動
+> 而 `?v=` 字串沒變 → verify 紅。
+
+⚠️ 但 `scripts/verify.sh` 是 🟡 級（`.cursor/harness/05_maintenance.md`）——
+要走 `[制度變更]` PR 且由 founder merge。**沒有自己動**，等 founder 點頭。
+
+**下次接手點**：見下一條（§7 step 3 的確認閘）。
+
+# 2026-12-11 Session Update（§7 step 3 的確認閘 —— 快訊正好在「動手還太早」的那一刻響）
+
+## What was done
+
+founder 貼進當日 ES 交易計劃，問「幫我思考應用規劃提升 Tenki core 商業價值」，
+然後補上 **FBD 的黃金法則**（急著在收復重要低點時進場會賠；進場前要先看到
+Acceptance 或 Non-Acceptance Protocol 之一；低點 +5 是危險區），指示依這個邏輯優化。
+
+1. `docs/research/PLAN-BINDING-2026-12.md` —— 提案：方法論 §6 的唯一進場公式有兩半
+   （「價格進入計畫好的區域」＋「出現我的 edge」），TENKI 只記了右半邊。
+2. **黃金法則把那一刀改小也改對了。** 原本提案的刀 1 是「盤前計劃清單」，
+   需要使用者每天手打價位；黃金法則指出的那道閘（§7 step 3）**不需要任何新輸入**，
+   用的是快訊本來就帶的錨點，而且對每一筆 FBD 都成立 → 它變成真正的刀 1。
+3. 落地（§7 step 3 第一次有欄位也有畫面）：
+   - `domain/src/contracts/fbd-confirmation.ts` ＋ 15 個測試（契約正本）
+   - `apps/preview/decision-outcome.js` 鏡射（19 項 parity 驗過）
+   - `/v3/` 判定列：錨點加算出來的非接受門檻、三顆確認晶片、再按一下取消、
+     選取進跨頁快照（離開 App 下單再回來還在）
+   - 紀錄新增 `fbdConfirmation`（沒答就整個欄位不存在）與 `anchorPrice`
+     （以前只活在跨頁標記裡，決策收掉就消失）
+   - `scripts/preview-decision-chain.mjs` 加 30 條斷言
+4. `docs/TRADING-METHODOLOGY.md` §3.1 記下黃金法則與 Acceptance（原本 repo 沒有）。
+
+## 教訓 / 注意
+
+- 🔴 **確認閘不擋判定。** TENKI 不看價格、不替交易打分 —— 它記錄、不禁止。
+  擋下去就從「他的日誌」變成「執行許可」。守門有四條斷言鎖這件事。
+- 🔴 **「還沒看到」不是失敗狀態**：配「不成立·我不做」正是 §7 step 7（無觸發 → 不交易），
+  是系統做對的樣子。所以三顆晶片都不上語意色（沿用判定鍵那條既有紅線）。
+- 🔴 **偏移點數逐商品、不得推論。** 5 是 ES 的指數點數字，不認識的商品回 null
+  而不是退回 5 —— 那是「量不到就填一個合理的預設值」換一件衣服。反向驗證過：
+  加一個 `?? 5` 會弄紅測試。
+- 🔴 **`acceptance` 刻意不拆成兩種**：founder 原文說「兩種之一」但沒說是哪兩種。
+- 我自己犯的兩個、都不是靠眼睛抓到的：
+  1. `saveV6Outcome` 裡寫 `watch` 而那是 `endDecision` 的變數（要用 `session.watch`）
+     —— **守門抓的**，不是我。
+  2. 選完確認呼叫 `writeActiveDecision()`，而它的 docblock 明文寫著那是起跑專用、
+     整份覆寫會把 `/decision-alert/` 記的同標的計數歸零 —— **讀 docblock 抓到的**。
+     正確是 `syncActiveDecision()`。→ PLAYBOOK §6 已提煉。
+  3. 斷言裡猜了一個 localStorage key 名（`active-decision` vs 真名 `activeDecision`）
+     —— 紅了之後差一步就會去「修」斷言而不是修名字。
+- `scrollWidth <= clientWidth` 這條：`.wj-anchor` 是 nowrap + ellipsis，
+  「只有 1 行」那條斷言在字長一倍之後一個字都沒多守。→ PLAYBOOK §6 已提煉。
+
+## 下次接手點
+
+- 🔴 **founder 實走**：`/v3/` 判定列上那三顆確認晶片 + 錨點那一行的門檻數字。
+- **還沒做、要他點頭的**：快訊**到達的那一刻**（`/decision-alert/` 入口面板）
+  目前完全不顯示價位 —— 而依黃金法則，那正是危險區的起點。浮動計時條的
+  「關鍵價位」那一行也還沒加門檻（兩個面對同一筆決策講不同的話）。
+- `docs/research/PLAN-BINDING-2026-12.md` 的刀 2（盤前計劃清單）與刀 3
+  （Premium 縱向句子）仍在提案狀態，標 🔴 的要 founder 逐條點頭。
+- 過期 PR #283 / #261 / #67 照舊擱著。
+
+---
+
 # 2026-11-27 Session Update（六次擷取之後，瓶頸躲在一道無聲的閘後面）
 
 ## What was done

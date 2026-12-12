@@ -934,12 +934,17 @@ console.log('\n── Hero 讀數不得爆版 ──');
   check('🔴 點 core 不會直接收束（收束必須帶著判定）', opened.running, true);
 
   // 遮擋：用 elementFromPoint 問瀏覽器，不看 bounding rect
-  const btns = await page.evaluate(() => [...document.querySelectorAll('#watchJudge .wj-btn')].map((b) => {
+  // 🔴 `:not([hidden])` —— 上限那一問的第三顆出口（#wjNone）平常是 hidden 的。
+  //    但「靜靜排除掉」是 PLAYBOOK 擋過的東西，所以下面同時驗那個排除本身：
+  //    「平常**正好**兩顆」＋「#wjNone 真的 hidden」。沒撞上限就不該有第三個出口。
+  const btns = await page.evaluate(() => [...document.querySelectorAll('#watchJudge .wj-btn:not([hidden])')].map((b) => {
     const r = b.getBoundingClientRect();
     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     return { txt: b.textContent, lines: b.getClientRects().length, self: b.contains(hit) || b === hit };
   }));
   check('兩個判定出口都在', btns.length, 2);
+  check('🔴 沒撞上限時「沒有判定」是 hidden（不是逃生門）',
+    await page.evaluate(() => document.getElementById('wjNone').hidden), true);
   btns.forEach((b) => {
     check(`判定鍵「${b.txt}」沒被底座/tabbar 蓋住`, b.self, true);
     check(`判定鍵「${b.txt}」只有 1 行`, b.lines, 1);
