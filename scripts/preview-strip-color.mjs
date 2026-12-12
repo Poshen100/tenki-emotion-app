@@ -1031,6 +1031,80 @@ for (const [label, rec, want] of [
   await rp.close();
 }
 
+// ══════════════════════════════════════════════════════════════
+// 🔴 過期的讀數不得穿 SECURED／ACTIVE 的顏色（2026-12-12 founder 實機截圖）
+//
+// 那一屏同時在說兩件相反的事：圓心寫「讀數已過期」、教練卡寫「描述的不一定
+// 是現在」，而環是全飽和的金→綠→青、「Clear」穿著帶位色 cyan。
+// `stale` 當時算出來了，卻只被用在三個地方（圓心那行字、CTA、信心膠囊）——
+// **顏色從來沒被問過**，而顏色在這個產品裡會宣稱事實
+// （CLAUDE.md：gold = SECURED、cyan = ACTIVE）。
+//
+// 🔴 這一段一定要有**新鮮的對照組**。只驗過期那一邊的話，哪天整個環被改壞
+//    （兩種狀態都灰）它照樣全綠 —— 那就是一條死斷言。
+// ══════════════════════════════════════════════════════════════
+console.log('\n── 🔴 過期讀數的顏色 ──');
+{
+  const BAND_CLEAR = 'rgb(0, 180, 216)';   // BAND_COLOR_V6.clear #00B4D8
+  const probe = async (ageMs) => {
+    const sp = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await sp.addInitScript((age) => {
+      localStorage.setItem('tenki.readiness.reading.v1', JSON.stringify({
+        band: 'clear', confidence: 'high', ts: Date.now() - age,
+        baselineDays: 1, baselineScans: 1,
+      }));
+    }, ageMs);
+    await sp.goto(`${base}/v3/`, { waitUntil: 'domcontentloaded' });
+    await sp.waitForTimeout(3600);   // splash AUTO_DISMISS_AT = 2400ms
+    const got = await sp.evaluate(() => {
+      const edge = document.querySelector('.tl-edge');
+      const score = document.getElementById('edgeScoreReveal');
+      const wrap = document.querySelector('.ring-outer-wrap');
+      const cs = (el) => el ? getComputedStyle(el) : null;
+      return {
+        staleClass: !!edge && edge.classList.contains('stale-reading'),
+        noReadingClass: !!edge && edge.classList.contains('no-reading'),
+        scoreText: score ? score.textContent.trim() : null,
+        scoreColor: score ? cs(score).color : null,
+        zoneText: (document.getElementById('edgeTraceZone') || {}).textContent || null,
+        ringOpacity: wrap ? Number(cs(wrap).opacity) : null,
+        ringFilter: wrap ? cs(wrap).filter : null,
+      };
+    });
+    await sp.close();
+    return got;
+  };
+
+  const fresh = await probe(60e3);          // 1 分鐘前 —— 新鮮
+  const stale = await probe(44 * 60e3);     // 44 分鐘前 —— 過了 15 分鐘門檻
+
+  // ── 前提：兩邊都真的量到東西，而且真的分成了兩種狀態 ──
+  checkTruthy2(`新鮮那一邊量得到環（opacity=${fresh.ringOpacity}）`, fresh.ringOpacity !== null);
+  check('🔴 新鮮的讀數不帶 stale-reading', fresh.staleClass, false);
+  check('🔴 過期的讀數帶 stale-reading', stale.staleClass, true);
+  // 過期 ≠ 沒有讀數 —— 兩件事分開講，class 名也不得混用。
+  check('🔴 過期不得被當成「沒有讀數」', stale.noReadingClass, false);
+
+  // ── 字留著（它是事實），顏色拿掉（它是現在式的宣稱）──
+  check('過期時「Clear」這個字仍然在（讀數是發生過的事實）', stale.scoreText, 'Clear');
+  check('圓心仍然說得出它過期了', (stale.zoneText || '').trim(), '讀數已過期');
+  check('🔴 新鮮時才穿帶位色（對照組，否則下面那條是死斷言）', fresh.scoreColor, BAND_CLEAR);
+  check(`🔴 過期時不得穿帶位色（實際 ${stale.scoreColor}）`, stale.scoreColor === BAND_CLEAR, false);
+  // 🔴 退回去的那個顏色也不得是語彙裡有主人的任何一個。
+  //    gold = SECURED、cyan = ACTIVE、綠 = success、燒橙 = Strain。
+  const OWNED = ['rgb(0, 180, 216)', 'rgb(194, 112, 61)', 'rgb(52, 199, 89)'];
+  check(`🔴 而且退回去的顏色沒有主人（實際 ${stale.scoreColor}）`,
+    OWNED.includes(stale.scoreColor), false);
+
+  // ── 環真的降下來了 ──
+  checkTruthy2(`🔴 過期時環降下來（新鮮 ${fresh.ringOpacity} → 過期 ${stale.ringOpacity}）`,
+    stale.ringOpacity !== null && fresh.ringOpacity !== null
+    && stale.ringOpacity < fresh.ringOpacity - 0.2);
+  checkTruthy2(`🔴 而且降的是彩度不只是透明度（實際 ${stale.ringFilter}）`,
+    /saturate/.test(stale.ringFilter || ''));
+  check('新鮮時環不降彩度（對照組）', /saturate\(0\.15\)/.test(fresh.ringFilter || ''), false);
+}
+
 console.log(`\n${fail === 0 ? '🟢' : '🔴'} pass=${pass} fail=${fail}`);
 await browser.close();
 server.close();
