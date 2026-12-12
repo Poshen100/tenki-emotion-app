@@ -76,6 +76,16 @@ check_preview() {
 }
 run_step "preview syntax (node --check)" check_preview
 
+# ── 5a. 改了被 ?v= 引用的 preview 資產，就必須 bump 那個字串 ──
+# 🔴 這條守的也是一個**本機與 CI 永遠看不到**的東西（同 6a 的形狀）：
+#    它們每次都是全新載入，所以陳舊的快取只打到真人。2026-12-11 實例：
+#    `decision-outcome.js` 加了函式，兩個引用它的頁面還寫著 `?v=do17` ——
+#    回訪者（尤其「加入主畫面」的 PWA）拿到舊 JS，而新 HTML 在頂層就呼叫
+#    舊檔沒有的函式 → TypeError → 整個判定面板開不起來。
+#    規則本身 PLAYBOOK §6 早就有，而它自己記著 2026-08-01 漏過一次；
+#    2026-12-11 是第二次。寫第三遍散文不會讓它被遵守，所以它變成一道閘。
+run_step "preview ?v= 與改動對齊 (check-asset-versions)" node scripts/check-asset-versions.mjs
+
 # ── 6. 禁用詞彙（TEI/PR99 不得進新代碼）──────────────────
 run_step "banned vocab (check-vocab)" bash scripts/check-vocab.sh
 
