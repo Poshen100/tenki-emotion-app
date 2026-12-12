@@ -5028,6 +5028,12 @@ function setState(s){
   // 沒過期就本來就該接回來。旗標不會永遠留著，只是換一個人負責。
   if(s === 'running') publishActiveDecision();
   else if(prev === 'running') clearActiveDecision();
+  // 🔴 教練卡的過期文案會指名「進決策前」，所以它是**跨過 running 就會過期**
+  //    的一句話 —— 進出 running 都要重算。
+  //    改之前整條鏈**從來沒有在這裡重算過**：`renderCoachLine()` 只掛在
+  //    `renderHeroReading()` 上，而那支只在切到 today 分頁、開頁與掃描收尾時跑。
+  //    於是 founder 在同一頁按下「開始」之後，那句話就一直留在畫面上。
+  if(s === 'running' || prev === 'running') renderCoachLine();
   // 環境層只在決策進行中亮起 —— 「選好了」還不是「正在做」。
   const phone = document.querySelector('.phone');
   if(phone) phone.classList.toggle('decision-live', s === 'running');
@@ -6884,7 +6890,35 @@ const COACH_LINE_V6 = {
   strain:  '掃描當下不太穩。這種時候流程比直覺可靠 —— 照你的清單走。',
 };
 const COACH_STALE_V6 = '這筆讀數超過 15 分鐘了，描述的不一定是現在。要進決策前建議重新掃一次。';
+/**
+ * 決策**已經開始之後**的過期文案 —— 只留事實，拿掉那個動作。
+ *
+ * 🔴 2026-12-12 founder 實機截圖：底座 00:07 正在守望，而這張卡還在說
+ *    「要**進決策前**建議重新掃一次」—— 那道門已經在他背後了。
+ *    一句指名時刻的文案（「進場前」「開始前」）是一個**會過期的宣稱**，
+ *    狀態跨過那個時刻就不再成立。
+ *
+ * ⚠️ 拿掉的只有「進決策前」那個時間指涉，不是「重新掃」這個動作本身 ——
+ *    守望中途想重掃完全合理。動作留在環下面那顆 `#edgeScanCta`，
+ *    而「圓心放量到什麼、動作放環下面」是這個檔案既有的分工
+ *    （見 `renderHeroReading()` 裡那段註解）。所以卡片退回純事實，
+ *    不是把路關掉。
+ */
+const COACH_STALE_LIVE_V6 = '這筆讀數超過 15 分鐘了，描述的不一定是現在。';
 const COACH_LOW_CONF_V6 = '（這次的取景條件一般，讀數僅供參考。）';
+
+/**
+ * 現在有沒有一筆決策正在跑。
+ *
+ * 用底座的狀態當唯一判準（`setState` 寫的那一個），不另外讀跨頁標記 ——
+ * 從 `/decision-alert/` 接回來的那條路也會走 `setState('running')`，
+ * 所以這一個問法兩條路都蓋得到，而且不會跟底座各說各話。
+ *
+ * @returns {boolean}
+ */
+function decisionRunningV6(){
+  return STATES[stateIdx] === 'running';
+}
 
 /** 教練卡：只依真讀數說話，沒讀數就直說沒有。 */
 function renderCoachLine(){
@@ -6892,7 +6926,10 @@ function renderCoachLine(){
   if(!el) return;
   const r = loadReadingV6();
   if(!r){ el.textContent = COACH_NO_READING_V6; return; }
-  if(Date.now() - r.ts >= READING_FRESHNESS_MS_V6){ el.textContent = COACH_STALE_V6; return; }
+  if(Date.now() - r.ts >= READING_FRESHNESS_MS_V6){
+    el.textContent = decisionRunningV6() ? COACH_STALE_LIVE_V6 : COACH_STALE_V6;
+    return;
+  }
   el.textContent = COACH_LINE_V6[r.band]
     + (r.confidence === 'low' ? COACH_LOW_CONF_V6 : '');
 }
