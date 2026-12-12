@@ -300,6 +300,52 @@ checkTruthy('🔴 鏡射裡沒有長出任何「率／分數／連續天數」�
   !/alignmentRate|runnerRate|runnerScore|alignmentScore|runnerStreak/.test(RUNNER_MIRROR));
 
 // ═══════════════════════════════════════════════════
+// 刀 1（前閘）：到達時的那一波是什麼形狀
+//
+// 🔴 這一組漂移的後果跟 runner 帳本那一組同形：少一個值 → 那顆晶片點了寫進去
+//    一個 domain 不認得的字串（`readFlushShape` 會丟掉），於是**畫面上看起來
+//    記住了、讀端卻當它不存在**。多一個值 → 反過來。兩種都不報錯。
+// ⚠️ 順序也比 —— 那是枚舉，順序就是晶片在畫面上的順序。
+// ═══════════════════════════════════════════════════
+console.log('\n── 刀 1：到達時的那一波（鏡射常數）──');
+
+const FLUSH_TS = read('domain/src/contracts/flush-shape.ts');
+const FLUSH_MIRROR = read('apps/preview/decision-outcome.js');
+
+{
+  const ts = stringArrayConst(FLUSH_TS, 'FLUSH_SHAPES');
+  checkTruthy('FLUSH_SHAPES 在 domain 讀得到（讀不到的話下一條會拿兩個 null 互相比而全綠）',
+    Array.isArray(ts) && ts.length > 0, `ts=${JSON.stringify(ts)}`);
+  check('FLUSH_SHAPES 值與順序一致', stringArrayConst(FLUSH_MIRROR, 'FLUSH_SHAPES'), ts);
+  // 🔴 成對的那一半：常數一致**不代表畫面上答得出每一個值**。
+  check('🔴 兩顆晶片剛好覆蓋 FLUSH_SHAPES（不多不少、同順序）',
+    chipValues(FLUSH_MIRROR, 'FLUSH_SHAPE_CHIPS'), ts);
+}
+
+// 🔴 合規邊界同樣是機械性的：這一欄不得被聚合成任何數字，也不得長出 setup 評級。
+//    「A+／高品質／建議」是規劃 §2 明文點名的三個詞。
+checkTruthy('🔴 鏡射裡沒有長出任何 flush 的聚合或評級',
+  !/flushRate|flushScore|flushStreak|flushGrade|setupQuality|setupGrade/.test(FLUSH_MIRROR));
+
+// 🔴 問句只有**一份**。在畫面那一側再寫一份（抵達面板、詳情頁各一句）就會漂開，
+//    而兩句話長得差不多的時候沒有人看得出它們是兩個來源。
+// ⚠️ 比對之前先把註解剝掉：**註解引用那句話是文件，不是第二個來源**
+//    （抵達面板的 HTML 註解就逐字引了它）。要擋的是會**渲染出來**的複本。
+//    第一版沒剝，於是它紅在一段註解上 —— 那會教下一個人去刪文件來讓守門變綠。
+{
+  const q = stringConst(FLUSH_MIRROR, 'FLUSH_SHAPE_QUESTION');
+  checkTruthy(`前提：問句抓得到（${q}）`, typeof q === 'string' && q.length > 5);
+  const stripComments = (src) => src
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^[ \t]*\/\/.*$/gm, '');
+  const copies = ['apps/preview/decision-alert.html', 'apps/preview/decision-alert.js',
+    'apps/preview/v6/index.html']
+    .filter((f) => stripComments(read(f)).includes(q));
+  check('🔴 問句沒有被複製到畫面那一側（唯一來源是鏡射模組）', copies, []);
+}
+
+// ═══════════════════════════════════════════════════
 
 console.log('\n── 讀數歷史：鏡射 ──');
 for (const name of ['READINESS_HISTORY_SCHEMA', 'READINESS_HISTORY_MAX']) {

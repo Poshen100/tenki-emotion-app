@@ -156,6 +156,135 @@ checkTruthy('決策入口面板打開了',
     empty.h === 0 && empty.disp === 'none');
 }
 
+// ── 🔴 刀 1（前閘）：這一波是急跌下來的嗎（規劃 MANCINI-REVIEW-2026-12.md §2）──
+//
+// 他自己的原文把條件寫得不能更窄：「I am only ever doing 1 of two things:
+// 1) waiting for an elevator down sell. 2) riding my long runner.」
+// 這一段守三件事，而第三件最貴：
+//   · 它排在「進入決策」**之前**（gate 0，不是事後回想）
+//   · 兩顆**完全同色**（答「不是急跌」是他的篩選在運作，不是失敗狀態）
+//   · 它**不擋**那顆鍵（TENKI 記錄、不禁止）
+{
+  const f = await page.evaluate(() => {
+    const wrap = document.getElementById('entryFlush');
+    if (!wrap) return { missing: true };
+    const r = wrap.getBoundingClientRect();
+    const anchor = document.getElementById('entryAnchor').getBoundingClientRect();
+    const btn = document.getElementById('btnEngage').getBoundingClientRect();
+    const sheet = document.getElementById('entrySheet').getBoundingClientRect();
+    return {
+      q: document.getElementById('entryFlushQ').textContent,
+      h: +r.height.toFixed(1),
+      belowAnchor: +(r.top - anchor.bottom).toFixed(1),
+      aboveBtn: +(btn.top - r.bottom).toFixed(1),
+      insideSheet: r.top >= sheet.top - 0.5 && r.bottom <= sheet.bottom + 0.5,
+      chips: [...document.querySelectorAll('#entryFlushChips .result-chip')].map((c) => {
+        const cr = c.getBoundingClientRect();
+        const hit = document.elementFromPoint(cr.left + cr.width / 2, cr.top + cr.height / 2);
+        const cs = getComputedStyle(c);
+        const rg = document.createRange();
+        rg.selectNodeContents(c);
+        return {
+          t: c.textContent, v: c.getAttribute('data-flush-shape'),
+          picked: c.classList.contains('sel'),
+          pressed: c.getAttribute('aria-pressed'),
+          color: cs.color, bg: cs.backgroundColor, border: cs.borderTopColor,
+          self: c.contains(hit) || c === hit,
+          hit: hit ? (hit.id || hit.className || hit.tagName) : 'null',
+          lines: rg.getClientRects().length,
+        };
+      }),
+    };
+  });
+  checkTruthy('前提：抵達面板上有刀 1 那一題', f.missing !== true);
+  check('問的是他自己的詞（「急跌」，不是改寫的白話）', f.q, '這一波是急跌下來的嗎');
+  checkTruthy(`🔴 它真的有高度（${f.h}px）`, f.h > 0);
+  checkTruthy('🔴 整題在面板範圍內', f.insideSheet === true);
+  // 🔴 「在錨點之下、在那顆鍵之上」是這一刀擺位的全部重點。
+  checkTruthy(`🔴 排在錨點行之下（相距 ${f.belowAnchor}px）`, f.belowAnchor > 0);
+  checkTruthy(`🔴 排在「進入決策」之上（相距 ${f.aboveBtn}px）`, f.aboveBtn > 0);
+  // 🔴 成對的那一半：晶片清單漏一顆，那個值就永遠沒有人能選，而契約照樣認得它。
+  check('🔴 兩顆晶片剛好覆蓋 FLUSH_SHAPES（不多不少、同順序）', f.chips.map((c) => c.v),
+    await page.evaluate(() => window.TENKI_OUTCOME.FLUSH_SHAPES));
+  check('晶片上的字', f.chips.map((c) => c.t), ['急跌下來的', '不是急跌']);
+  check('🔴 一開始兩顆都沒選（沒答就是沒答，不預選一個）',
+    f.chips.map((c) => c.picked), [false, false]);
+  check('無障礙狀態跟著走', f.chips.map((c) => c.pressed), ['false', 'false']);
+  f.chips.forEach((c) => {
+    check(`晶片「${c.t}」沒被遮住（命中 ${c.hit}）`, c.self, true);
+    check(`晶片「${c.t}」只有 1 行`, c.lines, 1);
+  });
+  // 🔴 **兩顆完全同色。** 答「不是急跌」不是失敗狀態 —— 那是他自己的篩選在運作，
+  //    正是 2026-12-12 那份回顧最驕傲的一段。染色就是替他打分。
+  check('🔴 未選時兩顆的字色完全相同', f.chips[0].color, f.chips[1].color);
+  check('🔴 未選時兩顆的底色完全相同', f.chips[0].bg, f.chips[1].bg);
+  check('🔴 未選時兩顆的框色完全相同', f.chips[0].border, f.chips[1].border);
+  // 🔴 而且那個顏色不得是這個產品裡**已經有主人**的任何一個
+  //    （docs/VISUAL-DIRECTION.md §3：顏色也會宣稱事實）。
+  const OWNED = ['rgb(52, 199, 89)', 'rgb(0, 180, 216)', 'rgb(194, 112, 61)',
+    'rgb(255, 59, 48)', 'rgb(255, 69, 58)'];
+  f.chips.forEach((c) => {
+    checkTruthy(`🔴 晶片「${c.t}」的字色沒有穿語意色（${c.color}）`, !OWNED.includes(c.color));
+    checkTruthy(`🔴 晶片「${c.t}」的框色沒有穿語意色（${c.border}）`, !OWNED.includes(c.border));
+  });
+
+  // ── 選取 / 再按一下取消（誤觸必須收得回來，「沒答」必須回得去）──
+  const tapFlush = async (v) => {
+    await page.evaluate((val) => {
+      document.querySelector(`#entryFlushChips .result-chip[data-flush-shape="${val}"]`).click();
+    }, v);
+    await page.waitForTimeout(120);
+  };
+  const flushState = () => page.evaluate(() => ({
+    picked: [...document.querySelectorAll('#entryFlushChips .result-chip')]
+      .map((c) => c.classList.contains('sel')),
+    styles: [...document.querySelectorAll('#entryFlushChips .result-chip')].map((c) => {
+      const cs = getComputedStyle(c);
+      return { color: cs.color, bg: cs.backgroundColor };
+    }),
+    // 🔴 答案**不得**在這一刻就寫進任何 store —— 這一刻還沒有決策可以 patch。
+    store: localStorage.getItem('tenki.alert.outcomes.v1'),
+    handoff: localStorage.getItem('tenki.v6.handoff.v1'),
+  }));
+  const storeBefore = (await flushState()).store;
+  await tapFlush('no_elevator');
+  const picked = await flushState();
+  check('選「不是急跌」只亮那一顆', picked.picked, [false, true]);
+  check('🔴 這一刻不得寫進決策紀錄（還沒有決策可以 patch）', picked.store, storeBefore);
+  check('🔴 這一刻也不得寫交棒信物（信物是按下那顆鍵才發的）', picked.handoff, null);
+  await tapFlush('no_elevator');
+  check('🔴 再按一下取消（誤觸收得回來，而且「沒答」回得去）',
+    (await flushState()).picked, [false, false]);
+  // 🔴 選中態也不得分邊：兩顆各自選中的樣子要完全一樣。
+  await tapFlush('elevator_down');
+  const selA = (await flushState()).styles[0];
+  await tapFlush('elevator_down');
+  await tapFlush('no_elevator');
+  const selB = (await flushState()).styles[1];
+  check('🔴 兩顆的選中字色完全相同', selA.color, selB.color);
+  check('🔴 兩顆的選中底色完全相同', selA.bg, selB.bg);
+
+  // 🔴 **它不擋那顆鍵。** 答了「不是急跌」，「進入決策」照樣按得下去 ——
+  //    擋下去就從「他的日誌」變成「執行許可」，而 TENKI 連價格都沒在看。
+  const gate = await page.evaluate(() => {
+    const b = document.getElementById('btnEngage');
+    const r = b.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return {
+      disabled: b.disabled, text: b.textContent,
+      clickable: b.contains(hit) || b === hit,
+      hit: hit ? (hit.id || hit.className || hit.tagName) : 'null',
+      opacity: getComputedStyle(b).opacity,
+    };
+  });
+  check('🔴 答了「不是急跌」，「進入決策」仍然 enabled', gate.disabled, false);
+  check(`🔴 而且仍然點得到（命中 ${gate.hit}）`, gate.clickable, true);
+  check('🔴 也沒被做灰（視覺上的勸退跟禁止是同一件事）', gate.opacity, '1');
+  check('🔴 鍵上的字沒有被改成帶條件的講法', gate.text, '進入決策');
+}
+// ⚠️ 下面那一路走的就是「答了不是急跌、照樣進入決策」這條 ——
+//    規劃 §2 點名它是**完全說得通的回報**，不是矛盾。紀錄那一段會把它讀回來。
+
 await page.evaluate(() => document.getElementById('btnEngage').click());
 await page.waitForTimeout(700);
 // ⚠️ #tplList 的第一個 child 是 .tpl-head（表頭，沒有 listener）——
@@ -284,6 +413,7 @@ const post = await page.evaluate(() => ({
   origin: sess ? sess.originAlertId : null,
   anchor: sess ? sess.anchorPrice : null,
   alertAt: sess ? sess.alertAt : null,
+  flush: sess ? sess.flushShape : null,
   elapsed,
 }));
 check('計時器接著跑，不是回到 idle', post.running, true);
@@ -291,6 +421,9 @@ check('🔴 起跑時間一模一樣（牆鐘的唯一來源不能被重載換�
 checkTruthy(`🔴 時鐘沒有倒退（${preReload.elapsed} → ${post.elapsed}）`, post.elapsed > preReload.elapsed);
 check('🔴 標記活過重載（events 是快照的一部分）', post.marks, 1);
 check('守望語意跟著回來', post.watch, true);
+// 🔴 刀 1 那一題的答案也要活過重載。他是在**離開 App 去下單之前**答的，
+// 而這條動線的常態就是離開 —— 回來看到它不見了，就等於 TENKI 忘記他剛說過的話。
+check('🔴 刀 1 的答案活過重載（他是離開 App 之前答的）', post.flush, 'no_elevator');
 // 🔴 接回來之後，底座左欄講的必須是**這一次的界線**（守望上限），不是模板的倒數時長。
 // 這條沒有跟上面那條重複：`sess.watch` 對了，畫面還是可能印錯 ——
 // setState('running') 已經跑過 renderTmplChip()，而 sess.watch 是在那之後才接回來的
@@ -648,6 +781,9 @@ const absent = await page.evaluate(() => {
   const r = (JSON.parse(localStorage.getItem(KEY)) || []).slice(-1)[0] || {};
   const out = {
     hasKey: Object.prototype.hasOwnProperty.call(r, 'fbdConfirmation'),
+    // 刀 1 同一條紀律，而它的預設值更貴：補 'no_elevator' 等於讓紀錄說
+    // 「他說沒有急跌卻還是進場了」—— 他方法論裡最嚴重的那句指控。
+    hasFlushKey: Object.prototype.hasOwnProperty.call(r, 'flushShape'),
     // 守望但沒有錨點 → `null`（有這個概念、沒有這個數字），不是整個欄位不見。
     hasAnchorKey: Object.prototype.hasOwnProperty.call(r, 'anchorPrice'),
     anchor: r.anchorPrice,
@@ -656,6 +792,8 @@ const absent = await page.evaluate(() => {
   return out;
 });
 check('🔴 沒答 → 紀錄上沒有 fbdConfirmation 這一欄', absent.hasKey, false);
+check('🔴 沒答 → 紀錄上沒有 flushShape 這一欄（不是 null、更不是 no_elevator）',
+  absent.hasFlushKey, false);
 check('🔴 守望模式一定有 anchorPrice 這一欄（分得出「沒有錨點概念」）', absent.hasAnchorKey, true);
 check('🔴 守望但快訊沒帶價位 → null，不是整個欄位不見', absent.anchor, null);
 
@@ -712,6 +850,14 @@ check('🔴 而且這條路不問結果（區塊隱藏）',
 check('紀錄標上語意版本', rec.judgmentSchema, 'structure_watch_v1');
 // ── 進場前的確認（§7 step 3）──
 check('🔴 答了的確認真的寫進紀錄', rec.fbdConfirmation, 'not_yet_seen');
+// ── 刀 1：到達時的那一波是什麼形狀（規劃 §2）──
+// 🔴 這一條走完了整條鏈：抵達面板點的那一顆 → 交棒信物 → sess → 跨頁快照
+//    → 一次重載 → 判定 → 紀錄。中間漏任何一段，這裡就是 undefined。
+check('🔴 刀 1 的答案走完整條鏈進了紀錄', rec.flushShape, 'no_elevator');
+// 🔴 「不是急跌」＋這一筆**不得**被標成矛盾、也不得被扣紀律 ——
+//    規劃 §2 與契約末段的 docblock 都說它是完全說得通的回報。
+checkTruthy('🔴 flushShape 沒有讓這一筆長出任何評價欄位',
+  !Object.keys(rec).some((k) => /flushGrade|flushScore|setupQuality|flushAligned/.test(k)));
 // 🔴 以前錨點只活在跨頁標記裡，決策收掉就消失 —— 一筆寫著「還沒看到確認」
 //    的紀錄，事後沒人說得出那是哪一條價位。
 check('🔴 守望的那條價位進了紀錄（以前收掉就消失）', rec.anchorPrice, 6851);
