@@ -14,8 +14,24 @@
  * state a fact ("today's 2nd decision · the previous one stopped out") and, at
  * most, fold an alert into the silent area. It must never block a decision, and
  * per §10 item 3 (勝率語言已禁) its inputs must never become a win rate.
+ *
+ * ─── Profit protection mode (founder 2026-12-12) ───
+ * A winning first trade is not one state but three, because the method's own
+ * rule has a key: "I have to sit on the runner and do nothing all day… I can
+ * take a second trade only IF the runner stops out below break-even AND a new,
+ * pre-planned setup emerges." Until this read `runnerOutcome`, `stop_after_win`
+ * was a dead end — the alert stayed folded even after the structure took the
+ * runner out, i.e. the product hid alerts exactly when the method allows a
+ * second shot.
+ *
+ * 🔴 `runner_stopped` is NOT permission to trade. His rule has TWO AND
+ * conditions and the second one (a pre-planned setup) is not built yet
+ * (`docs/research/PLAN-BINDING-2026-12.md` §2). So this state may only state
+ * the fact that the runner left; releasing the collapse is the whole of its
+ * effect, and no copy anywhere may turn it into 「可以再做一筆」.
  */
 
+import type { RunnerOutcome } from '../contracts/runner-ledger';
 import type { DomainTradeResult } from '../contracts/trade-result';
 import { countsAsTrade, isLoss, isWin } from '../contracts/trade-result';
 
@@ -31,6 +47,13 @@ export interface DayCadenceRecord {
   ts: number;
   /** Self-reported result, or null for records predating the contract. */
   tradeResult: DomainTradeResult | null;
+  /**
+   * How the runner ended, when it was reported (`contracts/runner-ledger`).
+   *
+   * 🔴 Absent is the normal case and must stay absent — see `resolveWinState`
+   * for why it may not be read as "no runner".
+   */
+  runnerOutcome?: RunnerOutcome;
 }
 
 /**
@@ -39,11 +62,17 @@ export interface DayCadenceRecord {
  * `circuit_break` is deliberately distinct from `day_complete`: two losses is
  * the methodology's explicit stop (§6.1 雙輸熔斷), whereas simply having spent
  * the day's budget is a milder fact.
+ *
+ * `holding_runner` and `runner_stopped` are the two refinements of
+ * `stop_after_win` that the runner ledger can establish; `stop_after_win`
+ * remains the state for a win whose runner we cannot locate (`resolveWinState`).
  */
 export const DAY_CADENCE_STATES = [
   'fresh',
   'second_chance',
   'stop_after_win',
+  'holding_runner',
+  'runner_stopped',
   'circuit_break',
   'day_complete',
 ] as const;
@@ -78,12 +107,44 @@ export function resolveTradingDayKey(nowMs: number): string {
   }).format(new Date(nowMs));
 }
 
+/**
+ * Which flavour of the win-stop a winning first trade sits in.
+ *
+ * 🔴 Only the two outcomes that say **where the runner is** get their own
+ * state. `cut_early`, `no_runner` and an **unreported** ledger all stay
+ * `stop_after_win`, whose line claims nothing about a runner. Mapping them
+ * onto `holding_runner` would put 「runner 還在跑」 on screen for a runner he
+ * closed himself, never had, or never told us about — `runner-ledger.ts`'s
+ * "absence is not a value" applies to copy too, because a state's line is a
+ * claim.
+ *
+ * 🔴 The fall-through is the **locked** side on purpose. `runner_stopped` is
+ * the only state that releases the alert collapse, so anything this cannot
+ * establish keeps today's behaviour byte for byte.
+ *
+ * ⚠️ `cut_early` staying locked is the load-bearing line: the rule says the
+ * runner *stops out*, not that he cut it. That distinction is the green-to-red
+ * entrance, and the existing field already tells the two apart.
+ *
+ * @param runnerOutcome - The reported runner outcome, or undefined.
+ * @returns The win-stop state this report supports.
+ */
+function resolveWinState(runnerOutcome: RunnerOutcome | undefined): DayCadenceState {
+  if (runnerOutcome === 'still_running') return 'holding_runner';
+  if (runnerOutcome === 'structure_failed') return 'runner_stopped';
+  return 'stop_after_win';
+}
+
 function contextFor(state: DayCadenceState, tradesToday: number): string {
   switch (state) {
     case 'fresh':
       return '今天還沒有決策紀錄';
     case 'stop_after_win':
       return '今天第 1 筆 · 上一筆達到目標';
+    case 'holding_runner':
+      return '今天第 1 筆 · runner 還在跑';
+    case 'runner_stopped':
+      return '今天第 1 筆 · runner 結構失效才出';
     case 'second_chance':
       return '今天第 1 筆 · 已收束';
     case 'circuit_break':
@@ -124,7 +185,9 @@ export function resolveDayCadence(
     state = 'fresh';
   } else if (tradesToday === 1) {
     // 贏停規則 only fires on an actual win; a scratch leaves the second shot open.
-    state = isWin(todays[0].tradeResult) ? 'stop_after_win' : 'second_chance';
+    state = isWin(todays[0].tradeResult)
+      ? resolveWinState(todays[0].runnerOutcome)
+      : 'second_chance';
   } else if (isLoss(todays[0].tradeResult) && isLoss(todays[1].tradeResult)) {
     state = 'circuit_break';
   } else {
