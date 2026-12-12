@@ -3140,6 +3140,71 @@ console.log('\n── 回來得太晚：上限那一問只問今天 ──');
 }
 
 
+// ═══════════════════════════════════════════════
+// 🔴 教練卡不得在決策開始之後還指「進決策前」那道門
+//
+// 2026-12-12 founder 實機截圖：底座 00:07 正在守望，而教練卡還寫著
+// 「要**進決策前**建議重新掃一次」—— 那道門已經在他背後了。
+//
+// 🔴 兩件事要分開驗，因為它們會各自壞：
+//   1. **文案**：跨過 running 之後那個時間指涉不得還在。
+//   2. **重算**：改之前 `renderCoachLine()` 只掛在 `renderHeroReading()` 上，
+//      而那支不在 `setState()` 的路徑上 —— 所以就算文案改對了，
+//      沒有人去重算它的話畫面照樣是舊的那句。
+// 🔴 而且要**雙向**驗（running → 非 running 要換回來）。只驗單向的話，
+//    把兩種狀態都寫成同一句也會全綠。
+// ═══════════════════════════════════════════════
+console.log('\n── 教練卡的時間指涉 ──');
+{
+  const cp = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await cp.addInitScript(() => {
+    localStorage.setItem('tenki.readiness.reading.v1', JSON.stringify({
+      band: 'clear', confidence: 'high', ts: Date.now() - 44 * 60e3,   // 過了 15 分鐘門檻
+      baselineDays: 1, baselineScans: 1,
+    }));
+    localStorage.setItem('tenki.v6.decisionDiscipline.v1', '1');
+    localStorage.setItem('tenki.v6.lastTemplate.v1', 'MANCINI_FBD');
+  });
+  await cp.goto(`${base}/v3/`, { waitUntil: 'domcontentloaded' });
+  await cp.waitForTimeout(3600);
+
+  const read = () => cp.evaluate(() => ({
+    coach: (document.getElementById('coachText') || {}).textContent || '',
+    running: document.getElementById('fdcb').className.includes('state-running'),
+    ctaHidden: (document.getElementById('edgeScanCta') || {}).hidden,
+  }));
+
+  const before = await read();
+  check('前提：還沒開始決策（對照組的前提，不成立的話下面全是死斷言）', before.running, false);
+  checkTruthy(`🔴 還沒開始時照舊指得出那道門（實際：${before.coach}）`,
+    before.coach.includes('要進決策前'));
+
+  await cp.evaluate(() => { window.nextState(); window.nextState(); });  // idle → ready → running
+  await cp.waitForTimeout(1200);
+  const during = await read();
+  check('前提：決策真的跑起來了', during.running, true);
+  check(`🔴 決策開始之後不得再指「進決策前」（實際：${during.coach}）`,
+    during.coach.includes('要進決策前'), false);
+  checkTruthy('🔴 但事實那一半要留著（過期是真的，不能連它一起吞掉）',
+    during.coach.includes('描述的不一定是現在'));
+  // 🔴 拿掉的是時間指涉，不是那條路。動作住在環下面那顆 CTA ——
+  //    卡片講事實、CTA 講動作，是這個檔案既有的分工。
+  check('🔴 重新掃那條路沒有被關掉（CTA 仍在）', during.ctaHidden, false);
+
+  // ⚠️ 守望模式下 `nextState()` 在 running 只會開關判定列，**不會收束**
+  //    （結構守望的定義：收束一定要帶著一個判定）。所以離開 running 要走
+  //    真正的出口 —— 按「不成立 · 我不做」。用 nextState 收不掉是對的行為，
+  //    不是這條斷言的 bug。
+  await cp.evaluate(() => window.judgeWatch('stood_down'));
+  await cp.waitForTimeout(1500);
+  const after = await read();
+  check('前提：已經離開 running', after.running, false);
+  checkTruthy(`🔴 離開決策就換回來（雙向，否則兩種都寫同一句也會綠）（實際：${after.coach}）`,
+    after.coach.includes('要進決策前'));
+
+  await cp.close();
+}
+
 check('整條鏈走完沒有任何 page error', pageErrors, []);
 
 await browser.close();
