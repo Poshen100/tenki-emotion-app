@@ -3724,6 +3724,22 @@ a.lab-wide{text-decoration:none}
            判定在當時是終局的，所以填結果那一格在他那一筆上是隱藏的，
            而他真的做了一次交易。founder 2026-10-12 裁決：算一筆，判定可以後來改。
            判準全部在 decision-outcome.js（allowsLaterEntry / laterEntryPatch）。 -->
+      <!-- 到達時的那一波是什麼形狀（刀 1，規劃 docs/research/MANCINI-REVIEW-2026-12.md §2）。
+           🔴 **唯讀，而且排在確認之前** —— 方法論次序：急跌是 gate 0（快訊到達
+              那一刻的那一題），確認是 step 3，進場是 step 4。
+           🔴 唯讀的理由跟下面那一列完全相同、而且更強：這一欄的全部價值是它記的是
+              **他按「進入決策」之前**說的話。事後可改，就會在賠錢之後被重構成
+              「我當時覺得是急跌」。
+           ⚠️ 沒答就整張卡不顯示 —— 不印「—」、不印「不是急跌」。
+              「他沒告訴我們」與「他說不是急跌」是兩件事，而第二句配上一筆進場
+              就是 TENKI 指控他亂做。
+           ⚠️ 問句與答案的字**都**來自共用模組（FLUSH_SHAPE_QUESTION /
+              flushShapeLabel）—— 在這裡再寫一份就會跟抵達面板漂開。 -->
+      <div class="card sd-backfill" id="sdFlushRow" hidden>
+        <div class="sd-backfill-q" id="sdFlushQ"></div>
+        <div class="sd-backfill-note" id="sdFlushVal"></div>
+      </div>
+
       <!-- 進場前看到的確認（§7 step 3，founder 2026-12-11 的黃金法則）。
            🔴 **自己一張卡，不能塞進「結果回填」那張。** 第一版就塞在裡面，
               而那張卡 `cell.hidden = rec.outcomeTag !== 'judged_entered'` ——
@@ -7748,6 +7764,31 @@ function renderLaterEntry(rec){
 }
 
 /**
+ * 詳情頁上「到達時的那一波」那一列（唯讀，刀 1）。
+ *
+ * 🔴 沒答 → 整張卡不顯示。**不印「—」、不印「不是急跌」**：那會讓一筆沒答的
+ *    紀錄看起來像是他說了什麼，而他什麼都沒說。
+ * 🔴 不評價。畫面只讀回他說的那個詞 —— 「不是急跌」配一筆沒進場正是他的
+ *    篩選在運作，而「不是急跌」配一筆進場是個**完全說得通的回報**
+ *    （契約末段 docblock）。所以這一列沒有任何顏色、圖示或形容詞。
+ * ⚠️ 問句與答案的字都走共用模組，這一頁不自己寫一份。
+ *
+ * @param {Object} rec store 裡的那一筆
+ */
+function renderFlushShape(rec){
+  const row = document.getElementById('sdFlushRow');
+  const q = document.getElementById('sdFlushQ');
+  const val = document.getElementById('sdFlushVal');
+  if(!row || !q || !val) return;
+  const OUT = window.TENKI_OUTCOME;
+  const v = OUT.readFlushShape(rec);
+  if(v === null){ row.hidden = true; val.textContent = ''; return; }
+  row.hidden = false;
+  q.textContent = OUT.FLUSH_SHAPE_QUESTION;
+  val.textContent = OUT.flushShapeLabel(v);
+}
+
+/**
  * 詳情頁上「進場前看到的確認」那一列（唯讀）。
  *
  * 🔴 沒答 → 整列不顯示。**不印「—」**：那會讓一筆沒答的紀錄看起來像是
@@ -8115,6 +8156,7 @@ function openSessionDetail(ts){
   renderExitTime(rec);
   // 進場前的確認（§7 step 3）—— 排在 runner 之前，因為方法論的次序是
   // 確認 → 進場 → 管理，而 DOM 順序也是這樣。
+  renderFlushShape(rec);
   renderFbdConfirmation(rec);
   // Runner 帳本（§4 的進場之後那一半）—— 呼叫順序跟 DOM 順序一致，
   // 而且它的衝突行吃 `tradeResult`／`closedAt`，排在它們之後最不容易漏。
