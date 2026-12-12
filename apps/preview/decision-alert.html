@@ -570,6 +570,21 @@
     }
     .entry-chip.warn { color: var(--zone-strain); border-color: rgba(194, 112, 61, 0.5); }
 
+    /* 🔴 刀 1（前閘）：這一波是急跌下來的嗎。
+       沿用 `.result-chip`（可動層琥珀）—— 這兩顆**會改變狀態**（把 flushShape
+       寫進這一筆決策），所以琥珀是對的，跟 L1 那條帶上的結果晶片同一個理由。
+       🔴 **兩顆的選中態完全相同**，而且琥珀不是語意色（不是帶位、不是 zone）。
+          答「不是急跌」不是失敗狀態 —— 那是他自己的篩選在運作。
+       🔴 它**不擋**下面那顆「進入決策」：沒答、答哪一顆，都按得下去。
+          TENKI 記錄、不禁止 —— 擋下去就從「他的日誌」變成「執行許可」。 */
+    .entry-flush { margin-top: 12px; }
+    .entry-flush[hidden] { display: none; }
+    .ef-q {
+      font-size: 12px; color: var(--n-400); margin-bottom: 7px; letter-spacing: 0.01em;
+    }
+    .ef-chips { display: flex; gap: 6px; }
+    .ef-chips .result-chip { flex: 1 1 0; }
+
     .entry-state {
       margin-top: 12px; padding: 11px 12px; border-radius: 12px;
       background: var(--surface); border: 1px solid var(--border);
@@ -945,6 +960,21 @@
             而 TENKI 連價格都沒在看。 -->
     <div class="entry-anchor" id="entryAnchor"></div>
 
+    <!-- 🔴 刀 1（前閘）：快訊到達時的那一題（規劃 docs/research/MANCINI-REVIEW-2026-12.md §2）。
+         他把條件寫得不能更窄：「I am only ever doing 1 of two things:
+         1) waiting for an elevator down sell. 2) riding my long runner.」
+         那是唯一決定「要不要出手」的事實，而在這一刀之前，TENKI 在快訊到達的
+         那一刻一個字都沒問 —— 錨點、門檻、三顆確認晶片全在**判定**那一刻才出現，
+         也就是他已經決定要交易之後。
+         🔴 **擺在「進入決策」之前**，刻意的：它是 gate 0，不是事後回想。
+         🔴 **不得往判定列再塞第四題**（那裡已經有錨點＋確認＋三個出口）。
+            這一題付得起的理由正是它坐在一個他今天完全沒有互動的面板上。
+         🔴 沒點 ＝ 整個欄位不存在，**不寫 null、不預設成「不是急跌」**。 -->
+    <div class="entry-flush" id="entryFlush" hidden>
+      <div class="ef-q" id="entryFlushQ"></div>
+      <div class="ef-chips" id="entryFlushChips"></div>
+    </div>
+
     <div class="entry-chips" id="entryChips"></div>
     <div class="alert-note" id="entryNote"></div>
 
@@ -1136,6 +1166,6 @@
   <script src="/preview/readiness-scan.js?v=rs25"></script>
   <!-- 判定的唯一來源，必須排在 decision-alert.js 之前（後者在頂層就讀它）。 -->
   <script src="/preview/decision-outcome.js?v=do21"></script>
-  <script src="decision-alert.js?v=alert54"></script>
+  <script src="decision-alert.js?v=alert55"></script>
 </body>
 </html>

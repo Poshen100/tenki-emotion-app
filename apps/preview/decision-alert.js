@@ -390,6 +390,9 @@
     // readActiveDecision()（/v3/ 寫的跨頁快照）。
     pendingOutcome: null,
     pendingAlert: null,
+    // 刀 1 那一題的答案，只活到交棒為止。
+    // 🔴 **初值是 null，不是 'no_elevator'** —— 沒點就是沒點。
+    pendingFlushShape: null,
     entryGate: 'no_reading',
     entryAgeTimer: null,
     pendingGroup: null,
@@ -401,6 +404,7 @@
     'stateCard', 'stateDot', 'stateLine', 'stateSub', 'btnSingle', 'btnMulti', 'btnRepeat',
     'silentArea', 'logList', 'backdrop', 'entrySheet',
     'entryPing', 'entrySymbol', 'entryCond', 'entryAge', 'entrySource', 'entryAnchor', 'entryChips',
+    'entryFlush', 'entryFlushQ', 'entryFlushChips',
     'entryNote', 'entryState', 'entryBand', 'entryReadingAge', 'entryRescan', 'entryEvidence',
     'entryDiscLabel', 'entryDiscRate', 'entryStrip', 'entryDiscipline', 'entryCadence', 'entryCost',
     'btnDismiss', 'btnEngage',
@@ -839,6 +843,9 @@
   function surfaceAlert(alert) {
     state.lastSurfacedAtBySymbol[alert.symbol] = Date.now();
     state.pendingAlert = alert;
+    // 🔴 新的一則快訊 ＝ 新的一題。上一則的答案不得跟著走 ——
+    //    那會讓這一筆紀錄替他說一句他是對**別的那一波**說的話。
+    state.pendingFlushShape = null;
     log('surfaced', alert.symbol + ' — 決策入口開啟');
 
     renderEntryPanel(alert);
@@ -850,6 +857,45 @@
   }
 
   // ── 進入決策：交易者儀器面板 ──
+
+  /**
+   * 刀 1 那一題：這一波是急跌下來的嗎（規劃 §2）。
+   *
+   * 🔴 **它不擋「進入決策」。** 沒答、答哪一顆，那顆鍵都照樣按得下去 ——
+   *    TENKI 記錄、不禁止。擋下去就從「他的日誌」變成「執行許可」，
+   *    而 TENKI 連價格都沒在看。依據同 `/v3/` 判定鍵那條既有紅線。
+   * 🔴 **再點同一顆取消選取**（`sel` → 無）。誤觸收得回來，而且「沒答」
+   *    必須回得去 —— 不可逆的誤觸會讓這筆紀錄從此替他說一句他沒說過的話。
+   *    判準與 `/v3/` 判定列那三顆確認晶片完全相同。
+   * 🔴 答案**不寫進任何 store**，只放在 `state` 上，由交棒信物帶去 /v3/。
+   *    這一刻還沒有決策、也沒有紀錄可以 patch。
+   * ⚠️ 兩顆的字與選中態完全一樣，沒有語意色、沒有圖示、沒有形容詞。
+   */
+  function renderEntryFlush() {
+    if (!el.entryFlush) return;
+    var OUT = window.TENKI_OUTCOME;
+    // HTML 上的 `hidden` 只是**渲染前**的狀態（空區塊不要先佔一截邊距）。
+    // ⚠️ 這裡刻意沒有條件：這一題對**每一則**快訊都成立。
+    //    將來若有人想加一個條件，先去想清楚「不問這一題的快訊」是什麼意思 ——
+    //    他自己的原文是「I am only ever doing 1 of two things」，沒有第三種。
+    el.entryFlush.hidden = false;
+    el.entryFlushQ.textContent = OUT.FLUSH_SHAPE_QUESTION;
+    el.entryFlushChips.textContent = '';
+    OUT.FLUSH_SHAPE_CHIPS.forEach(function (opt) {
+      var chip = document.createElement('button');
+      var picked = state.pendingFlushShape === opt.value;
+      chip.className = 'result-chip' + (picked ? ' sel' : '');
+      chip.type = 'button';
+      chip.textContent = opt.label;
+      chip.setAttribute('data-flush-shape', opt.value);
+      chip.setAttribute('aria-pressed', picked ? 'true' : 'false');
+      chip.addEventListener('click', function () {
+        state.pendingFlushShape = picked ? null : opt.value;
+        renderEntryFlush();
+      });
+      el.entryFlushChips.appendChild(chip);
+    });
+  }
 
   /** 訊號讀出 + 出處 + 情境 chips + 狀態槽 + 紀律脈絡 + 成本預期。 */
   function renderEntryPanel(alert) {
@@ -896,6 +942,7 @@
 
     el.entryNote.textContent = alert.note || '';
 
+    renderEntryFlush();
     renderEntryState();
     renderEntryDiscipline(alert);
     renderEntryCost(alert);
