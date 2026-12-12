@@ -624,11 +624,24 @@
   }
 
   /**
-   * 會讓快訊收摺的節奏狀態 —— §6.1 **明文的兩個停手點**。
+   * 會讓快訊收摺的節奏狀態 —— §6.1 **明文的兩個停手點**，贏停那一邊現在有三格。
+   *
    * ⚠️ `day_complete` 不在內：domain 的註解自己就說它是「較弱的事實」
    * （額度用完 ≠ 方法論叫你停手），而階段 B 的事實行已經在陳述它。
+   *
+   * 🔴 `runner_stopped` 刻意**不在內**（founder 2026-12-12）。方法論的原話是
+   *    贏了就坐在 runner 上整天不動，除非 runner 被掃出場 —— 在這之前
+   *    `stop_after_win` 是個死胡同，結構把 runner 打掉之後快訊照樣被收摺，
+   *    也就是在他自己的規則允許出手的時候把快訊藏起來。
+   * 🔴 但解除收摺**不等於**「可以再做一筆」。他的規則有兩個 AND 條件，第二個
+   *    （事先計劃好的新 setup）還沒做，所以這裡只做一件事：讓那則快訊照常浮出。
+   *    任何地方的文案都不得把這個狀態講成許可。
+   * 🔴 `holding_runner` 在內，而 `cut_early` / `no_runner` / **沒答** 走的是
+   *    `stop_after_win`（也在內）—— 推不出 runner 在哪裡的時候一律鎖著，
+   *    行為逐字維持收摺前的樣子。分流與理由見 `decision-outcome.js`
+   *    的 `resolveWinState`。
    */
-  var CADENCE_COLLAPSE_STATES = ['stop_after_win', 'circuit_break'];
+  var CADENCE_COLLAPSE_STATES = ['stop_after_win', 'holding_runner', 'circuit_break'];
 
   // ── Delivery policy（mirror of domain alert-policy 判定順序）──
   //
