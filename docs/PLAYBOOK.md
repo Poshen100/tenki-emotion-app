@@ -682,6 +682,16 @@ bash scripts/verify.sh        # lint + 4 套件 tsc + root 測試 + mobile tsc/�
   才知道過不過。已驗可用：達到目標／觸及保護價／打平出場／沒有進場
   （禁的是「進場訊號」不是「進場」；「停手**點**」可以，「停手吧」不行）。
 
+- 🔴 **主張一個效益之前，先查那條路真的會產生資料。**
+  2026-12-12 實例：我自己的規劃書在〈它過了 CLAUDE.md 自己的門嗎〉那一段，
+  把刀 1 的「留存」記成已經拿到了 ——「它讓沒出手的那些天也留下紀錄」。
+  做完才發現那只對一半：答案是跟著**交棒信物**走的，而他在那種日子最可能按的是
+  **「略過」**，而略過這條路從來不產生紀錄。於是那句話在**他最常發生的情境下
+  正好是假的**。判準：規劃書寫下任何「它會讓 X 留下來／被看到／被數到」之前，
+  先去讀寫入那一側的程式，問「這條路上真的有一個 write 嗎」。
+  ⚠️ 這比錯一個數字危險：效益論證是**決定做不做**的那一段，而它看起來
+  跟查過的論證一模一樣。
+
 ## 4. Git 與多 AI 協作陷阱
 
 | 情境 | 規則 |
@@ -696,7 +706,7 @@ bash scripts/verify.sh        # lint + 4 套件 tsc + root 測試 + mobile tsc/�
 | 收到 Antigravity 的 patch relay（貼 diff） | 先 `git log --stat` 驗 base 乾淨；**不要盲 `git apply`**，用 Edit 對真實檔案逐段重建（順帶就是 review）；大檔改貼 `git show HEAD:<file>` 全文更可靠 |
 | 兩條分支都會往**同一個位置**插東西的檔案（MEMORY.md 這種日誌、CHANGELOG、共用清單） | 🔴 **不要用單調遞增的流水號當識別。** 判準：識別欄位要能在兩條分支**各自往前走之後**仍然唯一 —— 日期、內容雜湊、分支名可以，`#NN` 不行。2026-09-05 實例：MEMORY.md 的 `#68` `#69` `#70` `#71` `#72` **五組各有兩條完全無關的紀錄**，跨三次併分支累積，而且我查的當天又多出一組。後果是協議承諾的兩種讀法**同時失效** ——`grep "#71"` 回兩條無關紀錄，而「最上面 1~2 條」也不再是日期最新的（解衝突時兩邊條目各自成塊，塊內有序、塊間不一定）。⚠️ **發現時不要重編號**：那要動幾百行別人寫的紀錄，風險遠大於收益 ——壞的不是那些條目，是**規則宣稱了一件它守不住的事**，所以修的是規則（founder 2026-09-05 拍板）。⚠️ 這個形狀不限於 MEMORY.md：任何「兩邊都往同一處插入」的檔案都會長出它，而且**每次併分支只多一組、沒有人會為了一組去動它**，所以它專門靠「留給下一輪」活下來。 |
 | 背景 agent 宣稱完成 | 不可信，用 `git log` 驗實際 commits（agent 可能中途被用量上限砍掉） |
-| 雲端環境查 CI | **無 `gh` CLI**。用 GitHub MCP `pull_request_read(get_check_runs)`；用 gh 或未帶 token 的 curl 會空轉 |
+| 雲端環境查 CI | ⚠️ **2026-12-12 更正：這一列原本寫「無 `gh` CLI」，已不成立。** 現在的雲端 session 反過來 —— 內建的 GitHub MCP 已退役（只剩 `subscribe_pr_activity`／`unsubscribe_pr_activity`），要用 **`gh api`（REST）**；`gh pr`／`gh issue` 這類 porcelain 走 GraphQL，會被拒。查 CI：`gh api repos/{owner}/{repo}/commits/{sha}/check-runs`。分頁 `per_page=100&page=N`。🔴 **每個 session 先 `command -v gh` 確認** —— 這件事換過兩次方向，而兩次都是靠「照舊做法空轉」才發現的 |
 | Vercel 部署驗證 | 部署有 protection，匿名 WebFetch 會 403；分支 preview 連結在 PR 頁的 Vercel bot 留言 |
 | **要給 founder 驗收網址時** | **永遠從 PR 頁的 Vercel bot 留言讀網址，不要用分支名自己拼。** preview 子網域是 DNS label，上限 63 字元，超過時 Vercel 會**截斷分支名再插一段 hash**——拼出來的網址在瀏覽器是「找不到伺服器」，而 founder 只會看到你給錯連結。2026-08-05 實例：`tenki-emotion-app-git-claude-structure-watch-chenposhens-projects`（65 字）拼錯，真值是 `...-git-claude-struct-7775e3-...`。取得方式：`pull_request_read(get_comments)` 找 `vercel[bot]` 那則。**沒有 PR、或 bot 留言還沒更新時的備援**：`list_deployments` → 取該筆的 `meta.branchAlias`，那就是分支的穩定 preview 別名，**已經包含 Vercel 對超長分支名做的截斷+hash**（實例：`claude/structure-watch` → `...-git-claude-struct-7775e3-...`），比自己拼字串可靠。⚠️ **附網址是 DoD 不是善意**，見 §3 |
 | 分支名要當 preview 網址用時 | 名字取短。`claude/<主題>` 的主題超過約 20 字元就會觸發上面的截斷+hash |
@@ -724,6 +734,14 @@ bash scripts/verify.sh        # lint + 4 套件 tsc + root 測試 + mobile tsc/�
 | 在 `apps/mobile` 裝依賴 | 工具呼叫之間 shell cwd 會重置 → 用單一命令 `cd /abs/path/apps/mobile && npm install ...`，否則會污染 root package.json |
 | `expo export` 失敗 | 它會先清空 output dir — dist 消失 = build 失敗的訊號；`dist/` 是 gitignored，需要時 `git add -f` |
 | Playwright | **本容器內**全域裝在 `/opt/pw-browsers`，不要 `playwright install`（⚠️ 這是容器規則；CI 的 `preview` job **必須**自己裝，別照這條把它拿掉）；orb 截圖迴圈：`node scripts/orb-tuner/shoot.mjs` |
+
+- 🔴 **「這句文案只有一份」的守門，要先把註解剝掉。**
+  2026-12-12 實例：刀 1 加了一條 drift 斷言「問句沒有被複製到畫面那一側」，
+  第一次跑就紅 —— 紅在**抵達面板的 HTML 註解**上，那段註解逐字引了那句問句。
+  註解引用一句文案是**文件**，不是第二個來源（它渲染不出來）。
+  不剝的話，這條守門教下一個人去**刪文件**來讓它變綠，而那正好是反方向。
+  判準：凡是「某字串只能出現一次」的檢查，比對前先 strip `<!--…-->`、
+  `/*…*/`、行首 `//`；要擋的是會**渲染出來**的複本。
 
 ## 6. apps/preview（vanilla JS）前端陷阱
 

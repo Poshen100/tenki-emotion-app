@@ -485,3 +485,68 @@ Step 1: 判斷 Mode → Step 2: 選擇策略 → Step 3: 等待結構 → Step 4
    價位，而那要他在交易中按 —— 「忙到來不及記」正是這整條規格存在的原因。
    先讓這兩個事實累積起來再說。
 6. ✅ **session 中同標的安靜更新**（2026-07-18 完成，源自 7553/7547 實戰）：active session 中同標的後續觸發 → 計時條下浮一行事實更新、不彈新面板；異標的維持 silent。`domain/src/policies/alert-policy.ts` 的 `session_quiet_update` 決策 + preview 鏡像。
+9. ✅ **到達時的那一波是什麼形狀 —— 前閘（2026-12-12，刀 1）**
+
+   §7 有七步，而這一刀補的是**第 0 步**：要不要出手。他自己的原文把條件寫得
+   不能更窄（founder 2026-12-12 貼的回顧）：
+
+   > I need to see a vertical "elevator down" sell. Then I long when price
+   > flushes a low/shelf of lows for a Failed Breakdown. That is it.
+   > I am only ever doing 1 of two things: 1) waiting for an elevator down
+   > sell. 2) riding my long runner.
+
+   🔴 **在這一刀之前，TENKI 在快訊到達的那一刻一個字都沒問。** 錨點、非接受門檻、
+   三顆確認晶片全在**判定**那一刻才出現 —— 也就是他已經決定要交易之後。
+   而那份回顧整篇講的是一個他**沒出手**的日子，理由不是確認沒來，是根本沒有急跌
+   （「volatility was lower… I was fine just waiting on the sidelines」）。
+   那是他方法論裡最常發生的一天，而產品對它完全失憶。
+
+   **形狀：一題兩顆，一根手指。** 擺在抵達面板的錨點行與情境晶片之間，
+   也就是「進入決策」那顆鍵**之前**（gate 0，不是事後回想）。
+
+   | 晶片 | 寫進紀錄 |
+   |---|---|
+   | 急跌下來的 | `flushShape: 'elevator_down'` |
+   | 不是急跌 | `flushShape: 'no_elevator'` |
+   | （沒點）| **整個欄位不存在** |
+
+   🔴 **它不擋「進入決策」。** 答「不是急跌」之後那顆鍵照樣按得下去、沒被做灰、
+   字也沒變。TENKI 記錄、不禁止 —— 擋下去就從「他的日誌」變成「執行許可」，
+   而 TENKI 連價格都沒在看。依據同 §10 第 6 項判定鍵那條既有紅線。
+
+   🔴 **兩顆不得上語意色，選中態完全相同。** 答「不是急跌」不是失敗狀態，
+   那是他自己的篩選在運作 —— 正是那份回顧最驕傲的一段。染色就是替他打分。
+   守門直接量兩顆的字色／底色／框色，並且擋住這個產品裡**已經有主人**的那幾個色
+   （綠=success、青=ACTIVE、燒橙=Strain、紅=error；`docs/VISUAL-DIRECTION.md` §3）。
+
+   🔴 **沒答 ≠ 一個值，而這一欄的預設值特別貴。** 補 `no_elevator` 等於讓紀錄說
+   「他說沒有急跌卻還是進場了」—— 他方法論裡最嚴重的那句指控，而他從來沒說過。
+   契約測試反向驗證過：加一個 `?? 'no_elevator'` 進去，Jest 紅 2 條。
+
+   🔴 **「不是急跌」＋一筆進場不是矛盾。** 它正是他的方法要防的那件事，
+   但它**完全說得通**：他做了，他說他做了。所以契約**刻意沒有** conflict 函式，
+   也沒有 `allows*`（這一題問在決策開始之前，每個判定出口都帶得了，連
+   `abandoned_no_judgment` 都帶得了）。兩者都有機械性的測試釘住 export 清單。
+
+   🔴 **判定列不得再加任何一題。** 那裡已經有錨點＋確認＋三個出口。北極星是
+   「判定與結果都填完」的決策數，每多一顆晶片就是一份摩擦 —— 這一題付得起的
+   唯一理由是它坐在一個他**今天完全沒有互動**的面板上（抵達面板只有一顆鍵）。
+
+   ⚠️ **刻意只有兩個值。** 回顧裡另外還有「顯著低點的三種定義」與「沖刷深淺」，
+   兩組都沒有值：他沒說哪一種會改變 go/no-go
+   （`docs/DECISION-INTELLIGENCE.md` §1「不要因為表格有洞就去把它填滿」）。
+
+   ⚠️ **這一刀只蓋住他按下「進入決策」的那些快訊。** 他答了「不是急跌」然後按
+   「略過」的話，**什麼都不會留下** —— 略過這條路從來不產生紀錄。
+   規劃書 §2 說的「讓沒出手的那些天也留下紀錄」因此只實現了一半，
+   另一半需要「略過也記一筆」，而那是自己的一刀（新的 outcomeTag、Session 清單、
+   紀律統計、以及「它算不算今天第幾筆」這個一定會答錯的問題）。**不得順手做掉。**
+
+   落點：`domain/src/contracts/flush-shape.ts`（語意正本）＋
+   `apps/preview/decision-outcome.js`（鏡射）＋抵達面板（`?v=alert55`）＋
+   交棒信物 → `sess` → 跨頁快照 → 紀錄 ＋ Session 詳情唯讀讀回那一列。
+   規劃全文：`docs/research/MANCINI-REVIEW-2026-12.md` §2。
+   守門：`domain/src/__tests__/flush-shape.test.ts`（9 條）＋
+   `scripts/preview-decision-chain.mjs`（擺位、兩顆同色、再點取消、不擋那顆鍵、
+   活過一次重載、沒答欄位不存在、答了走完整條鏈）＋
+   `scripts/preview-drift.mjs`（值與順序、晶片覆蓋、沒有聚合、問句只有一份）。
