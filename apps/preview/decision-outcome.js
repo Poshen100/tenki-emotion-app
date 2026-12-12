@@ -1345,6 +1345,84 @@
   }
 
   // ═══════════════════════════════════════════════
+  // 到達時的那一波是什麼形狀（founder 2026-12-12 的前閘）
+  // ═══════════════════════════════════════════════
+  // 他自己的原文把條件寫得不能更窄：「I am only ever doing 1 of two things:
+  // 1) waiting for an elevator down sell. 2) riding my long runner.」
+  // 那是唯一決定「要不要出手」的事實 —— 而在這一刀之前，TENKI 在快訊到達
+  // 的那一刻一個字都沒問。錨點、門檻、三顆確認晶片全在**判定**那一刻才出現，
+  // 也就是他已經決定要交易之後。
+  //
+  // 語意正本：`domain/src/contracts/flush-shape.ts`（本段是它的鏡射，
+  // 改動要同步）。
+  //
+  // 🔴 TENKI **不看價格**，所以這一欄跟 tradeResult／runner 帳本／FBD 確認
+  //    同一種東西：他自己回報的事實。不得宣稱某一波是急跌、不得說急跌出現了、
+  //    不得替 setup 評級、不得替「沒有急跌還是進場」打分。
+  var FLUSH_SHAPES = ['elevator_down', 'no_elevator'];
+
+  /** 這一欄在紀錄上的欄位名。 */
+  var FLUSH_SHAPE_FIELD = 'flushShape';
+
+  /**
+   * 那一題的兩顆晶片。
+   *
+   * 🔴 用的是**他自己方法論的詞**（「急跌」），不改寫成白話 ——
+   *    改寫等於 TENKI 在定義這個方法。
+   *
+   * 🔴 **兩顆都不得上語意色。** 答「不是急跌」不是失敗狀態，那是他自己的
+   *    篩選在運作，正是 2026-12-12 那份回顧最驕傲的一段。染色就是替他打分，
+   *    與 FBD 三顆晶片、`v6/index.html` 判定鍵那兩條既有紅線同一條。
+   *
+   * ⚠️ 第二顆寫「不是急跌」而不是「不是」：這份標籤**同時**是詳情頁讀回時
+   *    印出來的字（`flushShapeLabel`），而「不是」單獨一個詞在那裡讀不出
+   *    它在回答什麼。晶片上的字與讀回的字必須是同一份（同
+   *    `fbdConfirmationLabel` 的既有做法）。
+   *
+   * ⚠️ 標籤裡**不得出現點數或幅度**（「20 點以上」、「垂直」）—— 顯著低點的
+   *    三種定義與沖刷深淺都還沒拿到 go/no-go 的定義，寫進共用文案就是替
+   *    方法論補一個它沒說的判準。
+   */
+  var FLUSH_SHAPE_CHIPS = [
+    { value: 'elevator_down', label: '急跌下來的' },
+    { value: 'no_elevator', label: '不是急跌' },
+  ];
+
+  /** 那一題在畫面上怎麼問。抵達面板與詳情頁共用這一句。 */
+  var FLUSH_SHAPE_QUESTION = '這一波是急跌下來的嗎';
+
+  /**
+   * 這個值在畫面上怎麼說。讀回用的字跟晶片上的字是**同一份**。
+   *
+   * @param {string} value 該欄的值
+   * @returns {string|null} 畫面上的字，認不得就是 null
+   */
+  function flushShapeLabel(value) {
+    for (var i = 0; i < FLUSH_SHAPE_CHIPS.length; i += 1) {
+      if (FLUSH_SHAPE_CHIPS[i].value === value) return FLUSH_SHAPE_CHIPS[i].label;
+    }
+    return null;
+  }
+
+  /**
+   * 從一筆紀錄（或一個交棒信物、一份快照）上讀出那一波的形狀，
+   * 只留本契約認得的值。
+   *
+   * 沒回報、與認不出來，兩者都回 null —— 呼叫端分不出來，而且不需要分。
+   * 🔴 **不得補一個 `no_elevator`。** 那會把「他沒點那顆晶片」變成
+   *    「他說沒有急跌」，而配上一筆進場，那句話就變成 TENKI 指控他亂做。
+   *    同 `readFbdConfirmation` 拒絕補 `not_yet_seen` 那條既有紅線。
+   *
+   * @param {Object} rec 紀錄／信物／快照
+   * @returns {string|null}
+   */
+  function readFlushShape(rec) {
+    if (!rec) return null;
+    var v = rec[FLUSH_SHAPE_FIELD];
+    return FLUSH_SHAPES.indexOf(v) === -1 ? null : v;
+  }
+
+  // ═══════════════════════════════════════════════
   // 裝置回報 —— 關於決策**唯一**離開裝置的東西
   // ═══════════════════════════════════════════════
   // 🔴 送出去的是**一個整數**（今天還有幾筆在等結果），沒有標的、沒有判定、
@@ -1507,6 +1585,12 @@
     allowsFbdConfirmation: allowsFbdConfirmation,
     fbdConfirmationLabel: fbdConfirmationLabel,
     readFbdConfirmation: readFbdConfirmation,
+    FLUSH_SHAPES: FLUSH_SHAPES,
+    FLUSH_SHAPE_FIELD: FLUSH_SHAPE_FIELD,
+    FLUSH_SHAPE_CHIPS: FLUSH_SHAPE_CHIPS,
+    FLUSH_SHAPE_QUESTION: FLUSH_SHAPE_QUESTION,
+    flushShapeLabel: flushShapeLabel,
+    readFlushShape: readFlushShape,
     openRecordCount: openRecordCount,
     reportOpenCount: reportOpenCount,
     MIN_BAND_SAMPLES_FOR_RATE: MIN_BAND_SAMPLES_FOR_RATE,
