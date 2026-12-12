@@ -221,7 +221,8 @@
   var DAILY_TRADE_BUDGET = 2;
 
   var DAY_CADENCE_STATES = [
-    'fresh', 'second_chance', 'stop_after_win', 'circuit_break', 'day_complete',
+    'fresh', 'second_chance', 'stop_after_win', 'holding_runner', 'runner_stopped',
+    'circuit_break', 'day_complete',
   ];
 
   /**
@@ -251,9 +252,35 @@
     }).format(new Date(nowMs));
   }
 
+  /**
+   * 贏了的第一筆落在哪一種贏停（profit protection mode，founder 2026-12-12）。
+   *
+   * 🔴 只有「說出 runner 在哪裡」的那兩個回答有自己的狀態。`cut_early`、
+   *    `no_runner` 與**沒答**全部留在 `stop_after_win` —— 那句事實行對 runner
+   *    什麼都不宣稱。把它們映到 `holding_runner` 會讓畫面對一個他自己砍掉的、
+   *    根本沒留的、或從沒回答過的 runner 說「還在跑」。
+   *    「沒答 ≠ 一個值」對**文案**同樣適用：一個狀態的事實行就是一個宣稱。
+   *
+   * 🔴 落空的那一邊刻意是**鎖著**的。`runner_stopped` 是唯一會解除快訊收摺的
+   *    狀態，所以凡是推不出來的，行為逐字維持今天的樣子。
+   *
+   * ⚠️ `cut_early` 仍然鎖著是承重的那一行：規則說的是 runner **被掃出場**，
+   *    不是他自己砍掉的。那個差別就是「綠轉紅」的入口。
+   *
+   * @param {string|undefined} runnerOutcome
+   * @returns {string}
+   */
+  function resolveWinState(runnerOutcome) {
+    if (runnerOutcome === 'still_running') return 'holding_runner';
+    if (runnerOutcome === 'structure_failed') return 'runner_stopped';
+    return 'stop_after_win';
+  }
+
   function cadenceContext(state, tradesToday) {
     if (state === 'fresh') return '今天還沒有決策紀錄';
     if (state === 'stop_after_win') return '今天第 1 筆 · 上一筆達到目標';
+    if (state === 'holding_runner') return '今天第 1 筆 · runner 還在跑';
+    if (state === 'runner_stopped') return '今天第 1 筆 · runner 結構失效才出';
     if (state === 'second_chance') return '今天第 1 筆 · 已收束';
     if (state === 'circuit_break') return '今天 2 筆 · 兩筆都觸及保護價';
     return '今天已完成 ' + String(tradesToday) + ' 筆';
@@ -261,7 +288,7 @@
 
   /**
    * 今天走到哪裡了。
-   * @param {Array<{ts:number, tradeResult:string|null}>} records
+   * @param {Array<{ts:number, tradeResult:string|null, runnerOutcome:(string|undefined)}>} records
    * @param {number} nowMs
    * @returns {{tradesToday:number, state:string, contextZh:string}}
    */
@@ -275,7 +302,9 @@
     var state;
     if (tradesToday === 0) state = 'fresh';
     else if (tradesToday === 1) {
-      state = isWin(todays[0].tradeResult) ? 'stop_after_win' : 'second_chance';
+      state = isWin(todays[0].tradeResult)
+        ? resolveWinState(todays[0].runnerOutcome)
+        : 'second_chance';
     } else if (isLoss(todays[0].tradeResult) && isLoss(todays[1].tradeResult)) {
       state = 'circuit_break';
     } else {
