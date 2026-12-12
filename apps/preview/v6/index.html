@@ -5491,6 +5491,11 @@ function saveV6Outcome(session, outcomeTag){
   //    認得的值走共用模組，不在這裡再認一次。
   const confirmed = window.TENKI_OUTCOME.readFbdConfirmation(session);
   if(confirmed !== null) all[all.length - 1].fbdConfirmation = confirmed;
+  // 🔴 刀 1：到達時的那一波是什麼形狀（規劃 §2）。同上那條紀律 ——
+  //    **沒答就整個欄位不存在**。這一欄的預設值特別貴：補 'no_elevator' 等於
+  //    讓紀錄說「他說沒有急跌卻還是進場了」，而那是他方法論裡最嚴重的一句指控。
+  const flush = window.TENKI_OUTCOME.readFlushShape(session);
+  if(flush !== null) all[all.length - 1].flushShape = flush;
   if(all.length > 200) all = all.slice(all.length - 200);
   localStorage.setItem(OUTCOME_STORE_KEY_V6, JSON.stringify(all));
   window.TENKI_OUTCOME.reportOpenCount();
@@ -5714,6 +5719,9 @@ function activeDecisionSnapshot(){
     // 這條動線的常態就是**離開 App 去下單**，而他是在離開之前點的那顆。
     // 回來看到它不見了，就等於 TENKI 忘記他剛剛說過的話。
     fbdConfirmation: sess.fbdConfirmation || null,
+    // 到達時的那一波是什麼形狀（刀 1）。跟上面那一欄同一個理由要列進來：
+    // 他是在**離開 App 去下單之前**答的，而這條動線的常態就是離開。
+    flushShape: sess.flushShape || null,
   };
 }
 
@@ -5798,6 +5806,10 @@ function acceptHandoff(){
     // 交棒信物沒帶就是 null —— 不得退回 `Date.now()` 或 `h.ts`，那會把
     // 「我不知道他何時收到」講成「他一收到就點了」。
     sess.alertAt = (typeof h.alertAt === 'number' && isFinite(h.alertAt)) ? h.alertAt : null;
+    // 🔴 刀 1：他在抵達面板上答的那一題（規劃 §2）。只接回認得的值 ——
+    // 判準走共用模組，不在這裡再認一次。沒答就是 null，**不得退回 'no_elevator'**：
+    // 那會把「他沒點」變成「他說沒有急跌」，配上一筆進場就是 TENKI 指控他亂做。
+    sess.flushShape = window.TENKI_OUTCOME.readFlushShape(h);
     // 🔴 從快訊交棒過來的決策**一律走守望**，不看 Lab 那個開關。
     // 理由不是圖方便：快訊流程的收束語意本來就是「有沒有做出判定」
     // （docs/TRADINGVIEW-ALERT-SPEC.md §9、decision-outcome.js 的語意斷點）。
@@ -5876,6 +5888,7 @@ function resumeActiveDecision(){
   sess.alertAt = (typeof m.alertAt === 'number') ? m.alertAt : null;
   // 只接回認得的值 —— 判準走共用模組，不在這裡再認一次。
   sess.fbdConfirmation = window.TENKI_OUTCOME.readFbdConfirmation(m);
+  sess.flushShape = window.TENKI_OUTCOME.readFlushShape(m);
   sess.watch = !!m.watch;
   // 🔴 跟 acceptHandoff() 完全同一個順序陷阱：setState('running') 已經跑過
   // renderTmplChip() 了，而那時 sess.watch 還沒接回來 —— 一筆守望決策接回來

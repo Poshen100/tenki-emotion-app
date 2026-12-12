@@ -1400,6 +1400,12 @@
       // 沒帶就是沒帶（null），不得拿 `Date.now()` 蓋掉它。
       alertAt: typeof alert.receivedAt === 'number' && isFinite(alert.receivedAt)
         ? alert.receivedAt : null,
+      // 🔴 刀 1 那一題的答案（規劃 §2）。沒點就是 null。
+      //    ⚠️ 這裡的 null 是**傳輸層**的「沒有」，跟 `price`／`alertAt` 同一種；
+      //    「整個欄位不存在」那條紅線守在寫進紀錄的那一關（v6 `saveV6Outcome`）。
+      //    認值走共用模組、而且只在收端認一次（`readFlushShape`）——
+      //    兩端各認一次就會長出兩套判準。
+      flushShape: state.pendingFlushShape,
       ts: Date.now(),
     };
     try { localStorage.setItem(HANDOFF_KEY, JSON.stringify(payload)); }
