@@ -467,6 +467,31 @@ body{
 }
 .tl-edge.no-reading .ring-dot{display:none}      /* 沒有讀數就沒有資料點 */
 .tl-edge.no-reading::before{opacity:0.25}
+/* 🔴 讀數**過期**時的樣子（2026-12-12，founder 實機截圖抓到）。
+   那一屏同時在說兩件相反的事：圓心寫「讀數已過期」、教練卡寫「描述的不一定
+   是現在」，而環是**全飽和的金→綠→青**、「Clear」穿著帶位色。
+   `stale` 當時算出來了，卻只被用在三個地方（圓心那行字、CTA、信心膠囊）——
+   **顏色從來沒被問過**。
+   而顏色在這個產品裡會宣稱事實：gold = SECURED、cyan = ACTIVE
+   （CLAUDE.md 動畫/視覺那一節）。一筆自己宣告「不一定是現在」的讀數
+   不得穿 SECURED 與 ACTIVE —— 那跟文案的紅線是同一條。
+   ⚠️ **刻意不沿用 `.no-reading`**：①那個 class 名會說謊（讀數是存在的，
+   只是舊了）；②兩件事本來就該分得出來（檔案別處已經有「『沒有讀數』與
+   『讀數已過期』是兩件事，分開講」）。所以過期**留著資料點** ——
+   那個量真的發生過，只是跟著環一起降下來；沒有讀數才是沒有點。 */
+.tl-edge.stale-reading{filter:drop-shadow(0 0 18px rgba(0,180,216,0.06))}
+.tl-edge.stale-reading .ring-outer-wrap,
+.tl-edge.stale-reading .ring-inner-wrap{
+  /* 同 `.no-reading`：環有呼吸動畫在跑，而 CSS 動畫優先級高過一般宣告 ——
+     不關掉它，這裡寫 opacity/filter 會整段失效。 */
+  animation:none !important;
+  filter:saturate(0.15) brightness(0.55) !important;
+  opacity:0.40 !important;
+}
+/* 資料點只降彩度與亮度，**不碰 opacity** —— 那一欄歸入場動畫的 `.revealed` 管，
+   搶過來會讓點在揭示之前就先亮起來。 */
+.tl-edge.stale-reading .ring-dot{filter:saturate(0.15) brightness(0.55) !important}
+.tl-edge.stale-reading::before{opacity:0.25}
 .tl-edge-score.awaiting{
   /* 環心是環的 62%，而環吃 vw —— 所以環心也是 vw 的函式（實測 360→121px、
      390→129px）。字級卻是寫死的 30px：四個中文字剛好 121px，在 360 上零餘裕就換行。
@@ -6899,7 +6924,9 @@ function renderHeroReading(){
     }
     // 環降成待機軌道，別再假裝自己有資料
     const edgeEl = document.querySelector('.tl-edge');
-    if(edgeEl) edgeEl.classList.add('no-reading');
+    // ⚠️ 兩個 class 都要處理：讀數被清掉時若 `stale-reading` 留在身上，
+    //    下一次有新讀數時 `.no-reading` 移除了、它還黏著。
+    if(edgeEl){ edgeEl.classList.add('no-reading'); edgeEl.classList.remove('stale-reading'); }
     zoneEl.textContent = '還沒有今天的讀數';
     zoneEl.style.color = '';
     const ctaEl = document.getElementById('edgeScanCta');
@@ -6919,11 +6946,18 @@ function renderHeroReading(){
     scoreEl.textContent = BAND_LABEL_V6[r.band];
     scoreEl.classList.add('band');
     scoreEl.classList.remove('awaiting');
-    scoreEl.style.color = BAND_COLOR_V6[r.band] || '';
+    // 🔴 過期就不穿帶位色。**字留著**（「Clear」是一件發生過的事實），
+    //    但顏色是一個**現在式的宣稱** —— cyan = ACTIVE，而這筆讀數
+    //    自己正在說「描述的不一定是現在」。清掉 inline 色之後退回
+    //    `.tl-edge-score` 的白（這個產品的顏色語彙裡沒有主人的那一個）。
+    scoreEl.style.color = stale ? '' : (BAND_COLOR_V6[r.band] || '');
   }
   // 兩個方向都要清，否則狀態會卡在待機樣式
   const edgeElOn = document.querySelector('.tl-edge');
-  if(edgeElOn) edgeElOn.classList.remove('no-reading');
+  if(edgeElOn){
+    edgeElOn.classList.remove('no-reading');
+    edgeElOn.classList.toggle('stale-reading', stale);
+  }
   const ctaOn = document.getElementById('edgeScanCta');
   // 帶位上了主位之後，這一行改報**新鮮度** —— 再說一次「Clear」是廢話，
   // 「什麼時候量的」才是使用者接著會問的問題。
