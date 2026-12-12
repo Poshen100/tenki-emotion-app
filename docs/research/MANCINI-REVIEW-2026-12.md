@@ -96,7 +96,11 @@
 
 ---
 
-## 3. 🔴 刀 2（後閘）：Profit protection mode 變成一個真的狀態 —— **零新欄位**
+## 3. ✅ 刀 2（後閘）：Profit protection mode 變成一個真的狀態 —— **零新欄位**
+
+> **2026-12-12 已落地。** 實作、守門與完整紅線記在
+> `docs/TRADING-METHODOLOGY.md` §10 item 5 的 profit protection mode 小節（那一份是正本）。
+> ⚠️ 下面的映射表**已依實作更正**，原本寫錯的版本與改的理由記在 §3.1。
 
 ### 現狀的洞
 
@@ -113,26 +117,41 @@
 
 `runnerOutcome` 這一欄早就有四個值，而**沒有任何東西讀它來做這件事**：
 
-| `runnerOutcome` | 意思 | 閘 |
+| `runnerOutcome` | 狀態 | 閘 |
 |---|---|---|
-| `still_running` | runner 還在跑 | 🔒 **鎖著** —— 坐著不動，這就是 profit protection mode |
-| `structure_failed` | 結構壞了、runner 出場 | 🔓 鑰匙成立（條件之一）|
-| `cut_early` | **他自己砍掉的** | 🔒 **仍然鎖著** —— 他的規則說的是 runner *stops out*，不是他手癢砍掉 |
-| `no_runner` | 沒有 runner 可言 | 🔒 鎖著（沒有東西可以停損出場）|
+| `still_running` | **`holding_runner`**（新） | 🔒 **鎖著** —— 坐著不動，這就是 profit protection mode |
+| `structure_failed` | **`runner_stopped`**（新） | 🔓 鑰匙成立（條件之一）|
+| `cut_early` | `stop_after_win`（不動） | 🔒 **仍然鎖著** —— 他的規則說的是 runner *stops out*，不是他手癢砍掉 |
+| `no_runner` | `stop_after_win`（不動） | 🔒 鎖著（沒有東西可以停損出場）|
+| **沒答** | `stop_after_win`（不動） | 🔒 鎖著，而且**文案逐字不變** |
 
 🔴 `cut_early` 不解鎖是這一刀**最重要的一行**。那正是「綠轉紅」的入口，
 而他把「不從綠轉紅」寫成一件他很嚴肅看待的事。既有欄位已經分得出這兩件事 ——
 只是沒人問過它。
 
-### 要改的三件事
+### 3.1 ⚠️ 這一節原本寫錯了（2026-12-12 更正）
+
+原本寫的是「`holding_runner`（runner 還在／沒 runner／他自己砍的）」——
+**行為是對的**（三者都該鎖著），**文案是錯的**：`holding_runner` 的事實行是
+「runner 還在跑」，而它對一個他自己砍掉的、根本沒留的、或從沒回答過的 runner
+全都不成立。
+
+🔴 **一個狀態的事實行就是一個宣稱**，所以「沒答 ≠ 一個值」對文案同樣適用。
+閘門可以為了安全靠向保守那一邊（推不出來就鎖著），文案不行 ——
+推不出來的那幾格要留在原本那個**什麼都不宣稱**的狀態。
+已提煉成 `docs/PLAYBOOK.md` §8 一條。
+
+### 要改的三件事（實際落地的版本）
 
 1. `DayCadenceRecord` 多讀一欄 `runnerOutcome`（紀錄上已有，不新增欄位）。
-2. `DAY_CADENCE_STATES` 把 `stop_after_win` 拆成兩個：
-   - `holding_runner`（runner 還在／沒 runner／他自己砍的）→ 快訊照舊收摺
-   - `runner_stopped`（`structure_failed`）→ 收摺解除，因為第二筆的**條件之一**成立了
-3. 文案從「停」改成**他實際在做的事**。
-   ⚠️ 舊文案 `stop_after_win` → 「今天第 1 筆 · 上一筆達到目標」講的是過去；
-   新文案要講**現在的工作**：「持有 runner · 今天不再出手」。
+2. `DAY_CADENCE_STATES` 從 `stop_after_win` **長出兩個**（不是取代它）：
+   - `holding_runner` ← 只有 `still_running` → 快訊照舊收摺
+   - `runner_stopped` ← 只有 `structure_failed` → 收摺解除
+   - 其餘（`cut_early` / `no_runner` / 沒答）留在 `stop_after_win`，逐字不變
+3. 兩句新事實行**沿用 `RUNNER_OUTCOME_CHIPS` 已經在用的詞**，不另造語彙：
+   「今天第 1 筆 · runner 還在跑」／「今天第 1 筆 · runner 結構失效才出」。
+   ⚠️ 原本打算把 `stop_after_win` 的文案改成「持有 runner · 今天不再出手」——
+   **沒改**，因為那一格現在收的正是「推不出 runner 在哪裡」的情況。
 
 ### 🔴 紅線
 

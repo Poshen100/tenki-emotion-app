@@ -340,6 +340,45 @@ Step 1: 判斷 Mode → Step 2: 選擇策略 → Step 3: 等待結構 → Step 4
    守門：`scripts/preview-strip-color.mjs`（事實行上畫面／不得評價或指示／
    收摺關掉時贏停的快訊仍照常浮出）＋ `domain/src/__tests__` 的 day-cadence 斷言。
 
+   #### ✅ Profit protection mode（2026-12-12，founder 貼的最新 Adam 回顧）
+
+   §6.1 的「贏停規則」在程式裡曾是一個**進得去出不來**的狀態。方法論的原話不是
+   「停」，是一個**有鑰匙的閘**：「贏了就坐在 runner 上整天不動…除非 runner
+   **被掃出場**（below break-even）**且**出現一個事先計劃好的新 setup。」
+   🔴 於是：結構把 runner 打掉之後，快訊**照樣被收摺** —— 產品在他自己的規則
+   允許出手的那一刻把快訊藏起來。
+
+   鑰匙早就在紀錄上（`runnerOutcome`，runner 帳本 v1 就有的四個值），
+   只是 `resolveDayCadence()` 沒有讀它。**零個新欄位、零個新點擊。**
+
+   | `runnerOutcome` | 狀態 | 事實行 | 收摺 |
+   |---|---|---|---|
+   | `still_running` | `holding_runner` | 今天第 1 筆 · runner 還在跑 | 🔒 收 |
+   | `structure_failed` | `runner_stopped` | 今天第 1 筆 · runner 結構失效才出 | 🔓 **不收** |
+   | `cut_early` | `stop_after_win` | 今天第 1 筆 · 上一筆達到目標 | 🔒 收 |
+   | `no_runner` | `stop_after_win` | 同上 | 🔒 收 |
+   | **沒答** | `stop_after_win` | 同上（**逐字不變**） | 🔒 收 |
+
+   🔴 **`cut_early` 不解鎖是承重的那一行。** 規則說的是 runner *stops out*，
+   不是他自己砍掉的 —— 那是「綠轉紅」的入口，而他把「不從綠轉紅」寫成一件
+   他很嚴肅看待的事。既有欄位早就分得出這兩件事，只是沒人問過它。
+
+   🔴 **`cut_early` / `no_runner` / 沒答都留在 `stop_after_win`，理由在文案不在行為。**
+   三者的閘一樣（都鎖著），但 `holding_runner` 的事實行會宣稱「runner 還在跑」，
+   對這三種情況全都不成立。**一個狀態的事實行就是一個宣稱**，所以
+   `runner-ledger.ts` 的「沒答 ≠ 一個值」對文案同樣適用。
+   落空的那一邊一律是**鎖著**那一側 → 既有紀錄的行為與文案都零影響。
+
+   🔴 **`runner_stopped` 不是「可以再做一筆」。** 他的規則有**兩個** AND 條件，
+   第二個（事先計劃好的新 setup）是 `docs/research/PLAN-BINDING-2026-12.md` §2
+   還沒做的東西。所以這個狀態的全部效果就是**讓那則快訊照常浮出**，
+   任何地方的文案都不得把它講成許可（守門直接驗那一行不含「可以／再做／允許」）。
+
+   規劃全文：`docs/research/MANCINI-REVIEW-2026-12.md` §3。
+   守門：`domain/src/__tests__/day-cadence.test.ts`（含「每個狀態都要真的被產出來過」
+   的死斷言防護）＋ `scripts/preview-decision-chain.mjs`（四格分流 ＋ 收摺差異）
+   ＋ `scripts/preview-drift.mjs`（七個狀態與七句事實行逐字一致）。
+
 6. ✅ **結構守望取代決策計時器**（2026-08-04 完成）：原本 180s 固定計時 + Readiness 窗判紀律，
    與 §7 step 3「結構確認沒有時間表」相反，且 §2.2 把 **fast failure 列為最高品質 FBD** ——
    等於**對品質最好的 setup 罰得最重**。實機證據：11 秒判定進場被打成紀律 0%。

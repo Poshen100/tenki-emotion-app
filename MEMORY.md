@@ -25,6 +25,35 @@
 ---
 
 <!-- MEMORY-INSERT-HERE — 新條目插在這一行的正下方。
+
+# 2026-12-12 Session Update（Adam 最新回顧 → 刀 2：profit protection mode）
+
+**What was done**
+1. founder 貼最新 Adam 回顧（7108 FBD、7002 隔夜、profit protection mode、每日模板），
+   要我規劃最佳流程 → `docs/research/MANCINI-REVIEW-2026-12.md`（兩刀 + 五項明確不做）。
+2. founder 自己整理了五條核心邏輯，最後一句「Adam 不是在交易市場的方向，而是在交易
+   急跌之後，市場無法繼續下跌的那個瞬間」→ 記進 `docs/TRADING-METHODOLOGY.md` §1 第 4 條。
+   那一句有兩半，而產品只記得下來後半（確認晶片）—— 前半就是刀 1。
+3. 做完**刀 2**（founder 選的）：`day-cadence` 讀 `runnerOutcome`，拆出
+   `holding_runner` / `runner_stopped`，`runner_stopped` 不再收摺快訊。
+   零個新欄位、零個新點擊。細節與紅線見方法論 §10 item 5 的 profit protection mode 小節。
+
+**教訓/注意**
+- 🔴 **我的規劃書第一版把映射寫錯了**，而錯的地方不在行為在文案：`cut_early`／
+  `no_runner`／沒答都該鎖著（行為對），但映到 `holding_runner` 會讓畫面宣稱
+  「runner 還在跑」。一個狀態的事實行就是一個宣稱 → 已提煉成 PLAYBOOK §8 一條。
+- 🔴 **沉默的過度保護**：`stop_after_win` 進得去出不來，症狀是畫面一直在做一件
+  看起來安全的事（收摺），所以永遠不會有人回報 → PLAYBOOK §6 一條。
+- ⚠️ `preview-drift` 的「五個狀態」「五句事實行」兩個標籤是上一次忘了回來改的；
+  順手補了一條死斷言防護（事實行逐字比對在兩邊都抓不到時也會過）。
+- ⚠️ 分支在 #324 squash 之後是從 main 重新長出來的（force-with-lease）。
+
+**下次接手點**
+- **刀 1**（抵達面板那一題「這一波是急跌下來的嗎」，`flushShape`）—— 規劃書 §2，
+  含一個還沒答的問題：答「不是」之後要不要收起錨點與門檻（我的建議是不收）。
+  ⚠️ 刀 1 與刀 2 不要同一個 PR。
+- 🔴 founder only：真的觸發一次 TradingView 快訊（收到 → 推播 → 手機響），
+  仍是 L1 迴圈唯一沒驗過的一段。
      勿刪、勿移動、勿複製第二份：`scripts/verify.sh` 驗它恰好出現一次、
      而且排在所有條目之前。它的存在理由見協議第 1 條。 -->
 
