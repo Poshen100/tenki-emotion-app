@@ -1123,6 +1123,21 @@ console.log('\n── 日界節奏的事實行 ──');
       [[-2 * H, 'no_entry'], [-1 * H, 'no_entry']], 'fresh', '今天還沒有決策紀錄'],
     ['🔴 契約前的紀錄（沒有這一欄）不猜、不計入',
       [[-2 * H, undefined]], 'fresh', '今天還沒有決策紀錄'],
+    // ── profit protection mode：贏了那一天的三種狀態（founder 2026-12-12）──
+    // 🔴 第三欄是 `runnerOutcome`。上面那條「一筆達到目標 → stop_after_win」
+    //    不給第三欄，所以它同時是「**沒答**的行為逐字不變」那條迴歸守門。
+    ['🔴 runner 還在跑 → holding_runner（坐著不動，這就是 profit protection mode）',
+      [[-2 * H, 'profit_taken', 'still_running']],
+      'holding_runner', '今天第 1 筆 · runner 還在跑'],
+    ['🔴 結構失效才出 → runner_stopped（第二筆的條件之一成立）',
+      [[-2 * H, 'profit_taken', 'structure_failed']],
+      'runner_stopped', '今天第 1 筆 · runner 結構失效才出'],
+    ['🔴 結構還在就自己出了 → 仍然 stop_after_win（規則說的是 runner 被掃出場）',
+      [[-2 * H, 'profit_taken', 'cut_early']],
+      'stop_after_win', '今天第 1 筆 · 上一筆達到目標'],
+    ['🔴 沒留 runner → stop_after_win（沒有東西可以停損出場）',
+      [[-2 * H, 'profit_taken', 'no_runner']],
+      'stop_after_win', '今天第 1 筆 · 上一筆達到目標'],
   ];
 
   await page.goto(`${base}/decision-alert/`, { waitUntil: 'domcontentloaded' });
@@ -1130,9 +1145,12 @@ console.log('\n── 日界節奏的事實行 ──');
 
   for (const [name, recs, state, zh] of CASES) {
     const got = await page.evaluate(({ offsets, now }) => {
-      const records = offsets.map(([off, result]) => {
+      const records = offsets.map(([off, result, runnerOutcome]) => {
         const r = { ts: now + off };
         if (result !== undefined) r.tradeResult = result;
+        // ⚠️ 沒給就**整個欄位不存在** —— 「沒答」那一格要真的長得像沒答的紀錄，
+        //    不是一個值為 undefined 的欄位。
+        if (runnerOutcome !== undefined) r.runnerOutcome = runnerOutcome;
         return r;
       });
       const out = window.TENKI_OUTCOME.resolveDayCadence(records, now);
@@ -1386,11 +1404,16 @@ console.log('\n── 到了停手點就收摺 ──');
   // 同上：偏移用秒。這一段走的是真實 UI，產品內部自己讀 Date.now()，
   // 所以沒辦法像上面那樣釘死 now —— 只能把偏移縮到不可能跨 ET 日界。
   const H = 1000; // ＝ 1 秒
-  const rec = (offset, result) => ({
-    symbol: 'NVDA', templateId: 'MANCINI_FBD', outcomeTag: 'judged_entered',
-    judgmentSchema: 'structure_watch_v1', durationSec: 300,
-    ts: Date.now() + offset, source: 'alert', tradeResult: result,
-  });
+  const rec = (offset, result, runnerOutcome) => {
+    const r = {
+      symbol: 'NVDA', templateId: 'MANCINI_FBD', outcomeTag: 'judged_entered',
+      judgmentSchema: 'structure_watch_v1', durationSec: 300,
+      ts: Date.now() + offset, source: 'alert', tradeResult: result,
+    };
+    // ⚠️ 不給就不寫這一欄（見上）。① 那一格靠的就是這個行為。
+    if (runnerOutcome !== undefined) r.runnerOutcome = runnerOutcome;
+    return r;
+  };
 
   async function fireWith(store) {
     await page.goto(`${base}/decision-alert/`, { waitUntil: 'domcontentloaded' });
@@ -1441,6 +1464,33 @@ console.log('\n── 到了停手點就收摺 ──');
   // ④ 還有第二次機會 → 照常浮出
   const second = await fireWith([rec(-2 * H, 'pending')]);
   check('第二次機會仍然照常浮出', second.panelOpen, true);
+
+  // ⑥ runner 還在跑 → 仍然收摺（profit protection mode 就是坐著不動）
+  const holding = await fireWith([rec(-2 * H, 'profit_taken', 'still_running')]);
+  check('🔴 runner 還在跑 → 收摺', holding.panelOpen, false);
+  checkTruthy(`晶片說的是 runner 還在跑（實際：${JSON.stringify(holding.chips)}）`,
+    holding.chips.length === 1 && holding.chips[0].text.includes('runner 還在跑'));
+
+  // ⑦ 🔴 runner 被結構打掉 → **不**收摺。
+  //    這是這一刀唯一真的改變行為的地方：在這之前 `stop_after_win` 是死胡同，
+  //    結構把 runner 打掉之後快訊照樣被藏起來 —— 也就是在他自己的規則允許
+  //    出手的時候把快訊收摺。
+  const stopped = await fireWith([rec(-2 * H, 'profit_taken', 'structure_failed')]);
+  check('🔴 runner 結構失效才出 → 快訊照常浮出（收摺解除）', stopped.panelOpen, true);
+  check('🔴 收摺解除時不留收摺晶片', stopped.chips.length, 0);
+  // 🔴 解除收摺 ≠ 許可。他的規則有兩個 AND 條件，第二個（事先計劃好的新 setup）
+  //    還沒做，所以畫面上那一行只能陳述 runner 已出場這個事實。
+  const stoppedLine = await page.evaluate(() => {
+    const n = document.getElementById('entryCadence');
+    return n ? n.textContent : null;
+  });
+  check('🔴 事實行說的是 runner 出場那句事實', stoppedLine, '今天第 1 筆 · runner 結構失效才出');
+  check('🔴 而且不得把它講成許可',
+    ['可以', '再做', '還能', '允許', '建議', '解除'].filter((w) => (stoppedLine || '').includes(w)),
+    []);
+
+  // ⑧ 🔴 「沒答」的贏停逐字不變 —— 由 ① 覆蓋（`rec()` 不給第三欄就不寫這一欄）。
+  //    這一刀對既有紀錄必須是零影響，而 ① 正是既有紀錄的形狀。
 
   // ⑤ 關掉設定 → 回到收摺前的行為
   await page.goto(`${base}/decision-alert/`, { waitUntil: 'domcontentloaded' });

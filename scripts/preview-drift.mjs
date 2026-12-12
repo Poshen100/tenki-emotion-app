@@ -226,7 +226,7 @@ function stringArrayConst(src, name) {
   return [...src.slice(open + 1, close).matchAll(/'([^']+)'/g)].map((m) => m[1]);
 }
 
-check('DAY_CADENCE_STATES 五個狀態一致（含順序）',
+check('DAY_CADENCE_STATES 七個狀態一致（含順序）',
   stringArrayConst(CADENCE_MIRROR, 'DAY_CADENCE_STATES'),
   stringArrayConst(CADENCE_TS, 'DAY_CADENCE_STATES'));
 
@@ -234,11 +234,18 @@ check('DAY_CADENCE_STATES 五個狀態一致（含順序）',
 checkTruthy('domain 的結果枚舉含 pending',
   (stringArrayConst(TRADE_TS, 'DOMAIN_TRADE_RESULTS') || []).includes('pending'));
 
-// 五句事實行逐字比對。TS 在 switch 裡、鏡射在 if 鏈裡，所以比的是「出現了哪些
+// 七句事實行逐字比對。TS 在 switch 裡、鏡射在 if 鏈裡，所以比的是「出現了哪些
 // 『今天…』字串」，而不是程式結構。⚠️ 排序後比 —— 兩邊的分支順序本來就不同。
+//
+// ⚠️ 標籤裡那個數字會隨狀態數變 —— 2026-12-12 加 profit protection mode 的兩格
+//    時，上面那條與這一條都還寫著「五」。斷言的文字會把當下的產品狀態寫死
+//    （`preview-decision-chain.mjs` 的「階段 B 不閘門」是同一個教訓）。
 const cadenceCopy = (src) => [...src.matchAll(/'(今天[^']*)'/g)].map((m) => m[1]).sort();
-check('五句事實行逐字一致',
+check('七句事實行逐字一致',
   cadenceCopy(CADENCE_MIRROR), cadenceCopy(CADENCE_TS));
+// 🔴 死斷言防護：上面那條在兩邊**都空**的時候也會過（正則沒抓到東西 = 兩個空陣列）。
+checkTruthy(`事實行真的抓到了（實際 ${cadenceCopy(CADENCE_TS).length} 句）`,
+  cadenceCopy(CADENCE_TS).length === 7);
 
 // ═══════════════════════════════════════════════════
 // 第四組鏡射：Runner 帳本（方法論 §4 的「進場之後那一半」）
