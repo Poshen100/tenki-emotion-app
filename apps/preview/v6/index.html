@@ -7215,7 +7215,13 @@ function outcomeMeta(rec){
  * @param {{name:string, symbol:?string}} m - outcomeMeta 的結果。
  * @returns {string}
  */
-function outcomeTitle(m){ return m.symbol ? m.symbol + ' · ' + m.name : m.name; }
+// 🔴 `m.name` 認不得模板時會 fallback 成 `rec.symbol`，於是兩格變成同一個字，
+//    印出「QQQ · QQQ」。略過的紀錄**沒有 templateId**（他沒選過模板），所以
+//    這一刀之後每一列都長這樣 —— 跟註解裡那個「Health Stress · Health Stress」
+//    是同一家族，只是從另一邊進來的。相同就只印一次。
+function outcomeTitle(m){
+  return (m.symbol && m.symbol !== m.name) ? m.symbol + ' · ' + m.name : (m.symbol || m.name);
+}
 /**
  * 「有沒有進入核心段」這一格。
  *

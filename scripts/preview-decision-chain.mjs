@@ -3411,6 +3411,8 @@ console.log('\n── 刀 1b：略過也記一筆（不污染）──');
       emptyShown: (document.getElementById('sessionEmpty') || {}).className.includes('show'),
       dismissBadge: dismissRow
         ? (dismissRow.querySelector('.result') || {}).textContent : null,
+      dismissTitle: dismissRow
+        ? (dismissRow.querySelector('.info .nm') || {}).textContent : null,
       dismissBadgeCls: dismissRow
         ? (dismissRow.querySelector('.result') || {}).className : null,
       // 🔴 用時那一格：略過沒有用時，不得印 0:00
@@ -3436,6 +3438,10 @@ console.log('\n── 刀 1b：略過也記一筆（不污染）──');
   check('🔴 四筆都在清單上（混排，不是只顯示決策）', sess.rows, 4);
   check('清單有東西時不出現空狀態', sess.emptyShown, false);
   check('略過那一列的徽章是「沒出手」', sess.dismissBadge, '沒出手');
+  // 🔴 略過沒有 templateId，於是 `outcomeMeta` 的 name fallback 成 symbol，
+  //    而列名是「symbol · name」—— 兩格同一個字，印出「QQQ · QQQ」。
+  //    跟註解裡那個「Health Stress · Health Stress」同一家族，從另一邊進來的。
+  check('🔴 列名不得把標的印兩次', sess.dismissTitle, 'QQQ');
   checkTruthy(`🔴 徽章走軸外那個 class（實際：${sess.dismissBadgeCls}）`,
     (sess.dismissBadgeCls || '').includes('noted'));
   // 🔴 `fmtDur(x || 0)` 會印 0:00。那是把「沒發生」講成「用了 0 秒決策」。
