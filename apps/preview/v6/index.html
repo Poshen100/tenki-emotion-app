@@ -2003,6 +2003,9 @@ a.lab-wide{text-decoration:none}
   border-radius:14px;
   display:flex;gap:12px;align-items:flex-start;
 }
+/* 🔴 `display:flex` 會打敗 `[hidden]` 的預設 `display:none` —— 少了這一條，
+   認不得的 tag 會留下一張只有標題的空卡（而 JS 以為它收起來了）。 */
+.sd-insight[hidden]{display:none}
 .sd-insight .ic{
   width:32px;height:32px;border-radius:10px;flex-shrink:0;
   /* insight 是**資訊**，不是警告 —— 這張卡的工作不是宣稱一個狀態。→ 中性。 */
@@ -6591,13 +6594,16 @@ function exportOutcomesCsv(){
   // 用 | 串接、對齊同一個順序。csvEscape 已經處理引號/逗號/換行。
   // 🔴 沒讀數的節點寫 'no_reading'，不留空也不填預設帶位 —— 空白會被下游讀成
   // 「漏了」，而填一個帶位就是造假。
-  const cols = ['ts','datetime','symbol','templateId','outcomeTag','reachedReadiness','durationSec','contextTag','marks','markLabels','markBands'];
+  // 🔴 `flushShape`（刀 1 的那一題）自從落地就沒進 CSV —— 匯出是「把紀錄帶走」，
+  //    漏一欄就等於那一欄不存在。略過的紀錄身上**只有**這一欄有內容。
+  const cols = ['ts','datetime','symbol','templateId','outcomeTag','flushShape','reachedReadiness','durationSec','contextTag','marks','markLabels','markBands'];
   const lines = [cols.join(',')];
   rows.forEach(r => {
     const evs = Array.isArray(r.events) ? r.events : [];
     lines.push([
       r.ts, r.ts ? new Date(r.ts).toISOString() : '', r.symbol, r.templateId,
-      r.outcomeTag, r.reachedReadiness, r.durationSec, r.contextTag,
+      r.outcomeTag, window.TENKI_OUTCOME.readFlushShape(r),
+      r.reachedReadiness, r.durationSec, r.contextTag,
       r.marks == null ? '' : r.marks,
       evs.map(e => e.label || '').join('|'),
       evs.map(e => e.band || 'no_reading').join('|')
@@ -6609,7 +6615,8 @@ function exportOutcomesCsv(){
   a.href = url; a.download = 'tenki-decisions-' + new Date().toISOString().slice(0,10) + '.csv';
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  labInfo('已匯出 ' + rows.length + ' 筆決策紀錄', 'CSV 已開始下載。');
+  // ⚠️ 「決策紀錄」改成「紀錄」—— 這份檔案裡現在也有他看過但沒出手的那些。
+  labInfo('已匯出 ' + rows.length + ' 筆紀錄', 'CSV 已開始下載。');
 }
 
 /**
@@ -7228,6 +7235,9 @@ function readinessCellV6(rec, meta){
     // 在列表上長得一模一樣，而那兩件事能宣稱的東西不一樣（它沒有用時、
     // 沒有軌跡、沒有當下的讀數）。這一格的職責本來就是「缺讀數時報來源」。
     if(window.TENKI_OUTCOME.isBackfilled(rec)) return '補記';
+    // 🔴 略過不能說成「快訊決策」—— 他看過那一則，沒有做任何決策。
+    //    這一格的職責是「缺讀數時報來源」，所以只報來源。
+    if(window.TENKI_OUTCOME.isDismissal(rec.outcomeTag)) return '快訊';
     return rec.source === 'alert' ? '快訊決策' : '—';
   }
   return (rec.reachedReadiness ? '達 ' : '未達 ') + meta.segLabel;
@@ -7549,7 +7559,11 @@ function renderTimeline(){
       '<div class="time">' + fmtTimeOfDay(r.ts) + '</div>' +
       '<div class="dot ' + dotCls + '"></div>' +
       '<div class="desc">' + escHtml(m.name) + ' · ' + txt + '</div>' +
-      '<div class="tl-edge">' + fmtDur(r.durationSec || 0) + '</div></div>';
+      // 🔴 `fmtDur(r.durationSec || 0)` 會把「不知道」印成「0:00」—— 那正是
+      //    `fmtDurCell()` 存在的理由，而它的 doc comment 早就寫著這條傷。
+      //    這一列是整個 repo 裡最後一處還在繞過它的地方（補記的紀錄、被上限
+      //    收掉的紀錄、以及現在的略過，三種都沒有用時）。
+      '<div class="tl-edge">' + fmtDurCell(r) + '</div></div>';
   }).join('');
 }
 
@@ -7560,12 +7574,38 @@ function renderTimeline(){
 // ═════════════════════════════════════════════════
 let currentSessionTs = null;
 
+/**
+ * 詳情頁那一句。
+ *
+ * 🔴 **每一句話都要靠通過一個正向測試拿到**，不得有 fallthrough。舊版只認得
+ *    `broke_discipline` 與 `timed_out`，其餘**全部**落到最後那句「跟著流程完成」
+ *    —— 包括 `abandoned_no_judgment`（離開而未判定）。也就是說：打開一筆他根本
+ *    沒做出判定的紀錄，畫面會恭喜他跟著流程完成了。CLAUDE.md 點名的「讓好消息
+ *    成為 fallthrough 分支」就是這個形狀，而這一刀之前它一直在線上。
+ * ⚠️ 認不得的 tag 回空字串 —— 呼叫端會把整張卡收起來，而不是替它編一句。
+ *
+ * @param {Object} rec
+ * @param {Object} meta
+ * @returns {string} HTML，或認不得時的空字串
+ */
 function buildDetailInsight(rec, meta){
-  if(rec.outcomeTag === 'broke_discipline')
+  const tag = rec.outcomeTag;
+  if(window.TENKI_OUTCOME.isDismissal(tag))
+    return '這一則你看過了，沒有進入決策。';
+  if(tag === 'judged_entered') return '這次判定成立，進場了。';
+  if(tag === 'judged_stood_down') return '這次判定不成立，沒有進場。';
+  if(tag === 'abandoned_no_judgment') return '這次離開的時候沒有做出判定。';
+  if(tag === 'broke_discipline')
     return '這次在 <b>' + escHtml(meta.segLabel) + '</b> 段之前就收束。下次可留意，觀察期走完再決定。';
-  if(rec.outcomeTag === 'timed_out')
-    return '這次完整走完 <b>' + fmtDur(rec.durationSec||0) + '</b>，節奏跟到底。';
-  return '這次進入 <b>' + escHtml(meta.segLabel) + '</b> 段後才收束，跟著流程完成。';
+  if(tag === 'timed_out')
+    // 🔴 被上限收掉的 `timed_out` 紀錄沒有用時（`durationSec` 是 null）——
+    //    `|| 0` 會印成「完整走完 0:00」。沒有那個量就不講那個量。
+    return typeof rec.durationSec === 'number'
+      ? '這次完整走完 <b>' + fmtDur(rec.durationSec) + '</b>，節奏跟到底。'
+      : '這次完整走完，節奏跟到底。';
+  if(tag === 'stayed_disciplined')
+    return '這次進入 <b>' + escHtml(meta.segLabel) + '</b> 段後才收束，跟著流程完成。';
+  return '';
 }
 
 /** 節點的狀態章顯示成一句話。沒讀數就直說沒讀數 —— 不留空、也不編。 */
@@ -8166,8 +8206,11 @@ function openSessionDetail(ts){
   //    答了「我不做」的那一筆上印「未判定」，而那正是這一刀要修掉的那句話。
   //    `judgedAtCeiling` 必須排在 `endedByCeiling` **前面**（後者對兩種都真）。
   //    ⚠️ 答了「沒有判定」的那一筆照舊落在「未判定」—— 那句話對它是真的。
+  // 🔴 略過要排在最前面：它既沒有用時、也不是補記，照舊寫法會落到「沒有用時」
+  //    —— 那句話對它是真的，但答的是錯的問題（他沒有在量時間，他沒有進來）。
   document.getElementById('sdSubtitle').textContent = fmtWhen(rec) + ' · ' + (
-    timed ? fmtDur(dur) + ' 用時'
+    window.TENKI_OUTCOME.isDismissal(rec.outcomeTag) ? '沒有進入決策'
+      : timed ? fmtDur(dur) + ' 用時'
       : window.TENKI_OUTCOME.judgedAtCeiling(rec) ? fmtDurCell(rec) + ' · 上限到了才判定'
         : window.TENKI_OUTCOME.endedByCeiling(rec) ? fmtDurCell(rec) + ' 未判定'
           : window.TENKI_OUTCOME.isBackfilled(rec) ? '補記'
@@ -8182,8 +8225,11 @@ function openSessionDetail(ts){
   icEl.style.color = m.color;
   icEl.innerHTML = ICON_SVG[m.icon] || ICON_SVG.heart;
   document.getElementById('sdOutcomeHeadline').textContent = outcomeTextV6(rec.outcomeTag);
+  // 🔴 略過那一筆不印「0 個標記」。標記是決策進行中才做得到的事 ——
+  //    在一筆從來沒開始的紀錄上印一個 0，就是把「不可能」講成「沒做到」。
   document.getElementById('sdOutcomeSub').textContent =
-    readinessCellV6(rec, m) + ' · ' + marks + ' 個標記';
+    readinessCellV6(rec, m)
+    + (window.TENKI_OUTCOME.isDismissal(rec.outcomeTag) ? '' : ' · ' + marks + ' 個標記');
 
   // Segment track（三段由 durationSec 推導）—— 沒有那個量就整張卡片不出現。
   document.getElementById('sdSegCard').hidden = !timed;
@@ -8261,7 +8307,12 @@ function openSessionDetail(ts){
       window.TENKI_OUTCOME.heldPrecision(rec) === 'minute' ? fmtHeldMinutes(held) : fmtDur(held);
   }
 
-  document.getElementById('sdInsight').innerHTML = buildDetailInsight(rec, m);
+  // 🔴 認不得的 tag ⇒ 空字串 ⇒ 整張卡收起來。留一張只有標題「Pattern Insight」
+  //    的空卡，看起來是壞掉；而替它編一句就是舊版那個 fallthrough。
+  const insightHtml = buildDetailInsight(rec, m);
+  document.getElementById('sdInsight').innerHTML = insightHtml;
+  const insightCard = document.getElementById('sdInsight').closest('.sd-insight');
+  if(insightCard) insightCard.hidden = !insightHtml;
 
   document.getElementById('sessionDetail').classList.add('open');
 }
