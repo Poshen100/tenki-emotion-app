@@ -3351,6 +3351,247 @@ console.log('\n── 教練卡的時間指涉 ──');
   await cp.close();
 }
 
+// ═══════════════════════════════════════════════
+// 刀 1b：略過也記一筆，而且不得污染任何數字
+//
+// 🔴 這一段的形狀跟別段不同：它**逐一量畫面上每一個數字**。理由是這一刀的
+//    失敗模式不會報錯、也不會變紅 —— 它只會讓某個數字悄悄變大一點。
+//    「分母有沒有過濾」在原始碼上看不出對錯，只能種一組已知的紀錄再去讀畫面。
+// 🔴 最危險的那一條是 `count - entered - stoodDown`：那個減法會把一筆略過
+//    標成「離開時沒有判定」—— 一個他從來沒做過的指控。所以這裡不只比數字，
+//    還明文斷言那句話**不出現**。
+// ═══════════════════════════════════════════════
+console.log('\n── 刀 1b：略過也記一筆（不污染）──');
+{
+  const T0 = Date.now() - 6 * 60 * 60 * 1000;
+  const SEED = [
+    // 一筆真的決策：判定成立、進場、結果已填
+    { ts: T0, symbol: 'ES1!', templateId: 'MANCINI_FBD', outcomeTag: 'judged_entered',
+      judgmentSchema: 'structure_watch_v1', durationSec: 95, marks: 2, events: [],
+      source: 'alert', tradeResult: 'profit_taken', enteredAt: T0 + 60000,
+      enteredAtSource: 'observed', runnerOutcome: 'still_running' },
+    // 一筆判定不成立
+    { ts: T0 + 1000, symbol: 'NVDA', templateId: 'MANCINI_FBD', outcomeTag: 'judged_stood_down',
+      judgmentSchema: 'structure_watch_v1', durationSec: 42, marks: 0, events: [],
+      source: 'alert', tradeResult: 'no_entry' },
+    // 兩筆略過（形狀就是 recordDismissal 寫出來的那個）
+    { ts: T0 + 2000, symbol: 'SPY', outcomeTag: 'dismissed_at_arrival',
+      judgmentSchema: 'structure_watch_v1', source: 'alert',
+      flushShape: 'no_elevator', originAlertId: 'a1', alertAt: T0 + 1500, tradeResult: null },
+    { ts: T0 + 3000, symbol: 'QQQ', outcomeTag: 'dismissed_at_arrival',
+      judgmentSchema: 'structure_watch_v1', source: 'alert',
+      flushShape: 'no_elevator', originAlertId: 'a2', alertAt: T0 + 2500, tradeResult: null },
+  ];
+
+  // ── Session 頁的每一個數字 ──────────────────────────────
+  await page.goto(`${base}/v3/#session`, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(600);
+  await page.evaluate((seed) => {
+    localStorage.setItem('tenki.alert.outcomes.v1', JSON.stringify(seed));
+  }, SEED);
+  // ⚠️ `#session` 這個 hash **不會**渲染 Session 頁 —— 實測第一版就是這樣：
+  //    畫面上留著上一段渲染過的內容（1 筆），而 store 裡躺著 4 筆，於是斷言
+  //    報的是「決策次數 1」，看起來像過濾過頭。走 App 自己的分頁 API 才會重畫。
+  await page.goto(`${base}/v3/`, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => window.goTab('session'));
+  await page.waitForTimeout(1500);
+
+  const sess = await page.evaluate(() => {
+    const t = (id) => (document.getElementById(id) || {}).textContent;
+    const rows = Array.from(document.querySelectorAll('#sessionList .session-item'));
+    const dismissRow = rows.find((r) => (r.textContent || '').includes('沒出手'));
+    return {
+      date: t('sessionDate'),
+      count: t('statCount'),
+      stoodDown: t('statStoodDown'),
+      filled: t('statResultFilled'),
+      insight: (document.getElementById('sessionInsightBody') || {}).textContent,
+      rows: rows.length,
+      emptyShown: (document.getElementById('sessionEmpty') || {}).className.includes('show'),
+      dismissBadge: dismissRow
+        ? (dismissRow.querySelector('.result') || {}).textContent : null,
+      dismissBadgeCls: dismissRow
+        ? (dismissRow.querySelector('.result') || {}).className : null,
+      // 🔴 用時那一格：略過沒有用時，不得印 0:00
+      dismissMeta: dismissRow
+        ? Array.from(dismissRow.querySelectorAll('.meta span')).map((n) => n.textContent)
+        : null,
+    };
+  });
+
+  // 🔴 「決策次數」只算決策 —— 4 筆紀錄裡只有 2 筆是決策。
+  check('🔴 標題只算決策（4 筆紀錄 → 2 次）', sess.date, '決策紀錄 · 2 次');
+  check('🔴 決策次數 = 2（不是 4）', sess.count, '2');
+  check('判定不成立 = 1', sess.stoodDown, '1');
+  check('結果已填 = 1/1（分母只有進場那些）', sess.filled, '1/1');
+  // 🔴 這一條是整段最重要的：減法不得把略過標成「離開時沒有判定」。
+  check('🔴 摘要裡沒有「離開時沒有判定」（2 - 1 - 1 = 0）',
+    sess.insight.includes('離開時沒有判定'), false);
+  checkTruthy(`前提：摘要說的是 2 次決策（實際：${sess.insight}）`,
+    sess.insight.includes('2 次決策'));
+  checkTruthy('🔴 略過自己一句，而且說得出是 2 則',
+    sess.insight.includes('另外看過 2 則快訊沒有出手'));
+  // ── 看得見那一半 ──
+  check('🔴 四筆都在清單上（混排，不是只顯示決策）', sess.rows, 4);
+  check('清單有東西時不出現空狀態', sess.emptyShown, false);
+  check('略過那一列的徽章是「沒出手」', sess.dismissBadge, '沒出手');
+  checkTruthy(`🔴 徽章走軸外那個 class（實際：${sess.dismissBadgeCls}）`,
+    (sess.dismissBadgeCls || '').includes('noted'));
+  // 🔴 `fmtDur(x || 0)` 會印 0:00。那是把「沒發生」講成「用了 0 秒決策」。
+  check('🔴 略過那一列的用時是「—」，不是 0:00',
+    (sess.dismissMeta || []).includes('0:00'), false);
+  checkTruthy(`🔴 而且它真的印了「—」（實際：${JSON.stringify(sess.dismissMeta)}）`,
+    (sess.dismissMeta || []).includes('—'));
+
+  // ── Timeline 的每一個數字與每一顆點 ──────────────────────
+  await page.evaluate(() => window.goTab('timeline'));
+  await page.waitForTimeout(1500);
+  const tl = await page.evaluate(() => {
+    const circles = Array.from(document.querySelectorAll('#tlStripContent circle'));
+    const rows = Array.from(document.querySelectorAll('#tlEventLog .tl-event'));
+    const dismissRows = rows.filter((r) => (r.textContent || '').includes('沒有進入決策'));
+    const paint = (c) => ({
+      fill: c.getAttribute('fill'),
+      stroke: c.getAttribute('stroke'),
+      // 空心的點不得再掛光暈 —— 小半徑下環的外緣光會把它糊回實心。
+      glow: (c.getAttribute('style') || '').includes('drop-shadow'),
+    });
+    return {
+      meta: (document.getElementById('tlStripMeta') || {}).textContent,
+      circles: circles.length,
+      hollow: circles.filter((c) => c.getAttribute('fill') === 'none').map(paint),
+      solid: circles.filter((c) => c.getAttribute('fill') !== 'none').map(paint),
+      rows: rows.length,
+      dismissDotCls: dismissRows.length
+        ? (dismissRows[0].querySelector('.dot') || {}).className : null,
+      dismissEdge: dismissRows.length
+        ? (dismissRows[0].querySelector('.tl-edge') || {}).textContent : null,
+      dismissDotPaint: dismissRows.length ? (() => {
+        const d = dismissRows[0].querySelector('.dot');
+        const cs = getComputedStyle(d);
+        return { bg: cs.backgroundColor, borderW: cs.borderTopWidth, borderC: cs.borderTopColor };
+      })() : null,
+      legend: Array.from(document.querySelectorAll('.tl-strip-legend span'))
+        .map((n) => n.textContent.trim()),
+    };
+  });
+
+  checkTruthy(`前提：strip meta 讀得到（實際：${tl.meta}）`, !!tl.meta);
+  checkTruthy('🔴 「N 筆」描述的是點數（4 顆點 → 4 筆）', tl.meta.includes('4 筆'));
+  checkTruthy('🔴 略過單獨講（2 則沒出手）', tl.meta.includes('2 則沒出手'));
+  // 🔴 兩筆決策都做出了判定 → 「未判定」一個都沒有，那一段就不該出現。
+  //    不過濾的話那兩筆略過會從這裡冒出來。
+  check('🔴 meta 不出現「未判定」（兩筆決策都判定了）',
+    tl.meta.includes('未判定'), false);
+  check('strip 上四顆點都在', tl.circles, 4);
+  check('🔴 其中兩顆是空心（略過）', tl.hollow.length, 2);
+  check('🔴 另外兩顆是實心（決策）', tl.solid.length, 2);
+  check('🔴 空心的點沒有光暈（否則環外緣會糊回實心）',
+    tl.hollow.filter((h) => h.glow).length, 0);
+  checkTruthy('實心的點照舊有光暈（雙向，否則兩種都不發光也會綠）',
+    tl.solid.every((x) => x.glow));
+  check('event log 四列都在', tl.rows, 4);
+  checkTruthy(`🔴 略過那一列的點走軸外 class（實際：${tl.dismissDotCls}）`,
+    (tl.dismissDotCls || '').includes('noted'));
+  check('🔴 event log 的用時也不印 0:00', tl.dismissEdge, '—');
+  // 🔴 顏色＋形狀兩個都要。灰已經是「認不得的 tag」的 fallback。
+  checkTruthy(`🔴 略過那顆點是空心環（背景透明 · 實際 ${JSON.stringify(tl.dismissDotPaint)}）`,
+    tl.dismissDotPaint && /rgba\(0, 0, 0, 0\)|transparent/.test(tl.dismissDotPaint.bg)
+      && parseFloat(tl.dismissDotPaint.borderW) > 0);
+  // 🔴 顏色不得撞任何已經有主人的語意色（CLAUDE.md 的那張表）。
+  const OWNED_1B = ['rgb(52, 199, 89)', 'rgb(0, 180, 216)', 'rgb(194, 112, 61)',
+    'rgb(255, 59, 48)', 'rgb(255, 69, 58)'];
+  check('🔴 空心環的顏色不是任何語意色',
+    OWNED_1B.filter((c) => (tl.dismissDotPaint || {}).borderC === c), []);
+  checkTruthy('🔴 圖例補了第三格（否則畫面上多一種點而沒人解釋它）',
+    tl.legend.some((t) => t.includes('沒出手')));
+
+  // ── 紀律完成率的分母 ──────────────────────────────────
+  //
+  // 🔴 2 筆決策都算紀律 ⇒ 100%（2/2）。不過濾就是 50%（2/4），而**兩個都是
+  //    看起來很合理的數字** —— 這正是為什麼要種一組已知紀錄再去讀畫面。
+  await page.goto(`${base}/decision-alert/`, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2500);
+  const rate = await page.evaluate(() => {
+    const el = document.getElementById('entryDiscipline');
+    return el ? el.textContent : null;
+  });
+  checkTruthy(`前提：泛統計那一行讀得到（實際：${rate}）`, !!rate);
+  checkTruthy(`🔴 紀律完成率是 100%（2/2），不是 50%（2/4）（實際：${rate}）`,
+    rate.includes('100%') && rate.includes('2/2'));
+
+  // ── 真的走一遍寫入路徑 ────────────────────────────────
+  //
+  // 🔴 上面全部是**種**出來的。種得出來不代表 App 寫得出來 —— 這一段按真的鈕。
+  await page.evaluate(() => localStorage.setItem('tenki.alert.outcomes.v1', '[]'));
+  await page.goto(`${base}/decision-alert/`, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2500);
+
+  // (a) 沒答那一題就略過 → 一筆都不寫
+  await page.evaluate(() => document.getElementById('btnSingle').click());
+  await page.waitForTimeout(900);
+  checkTruthy('前提：第一輪面板真的浮出來了（不成立的話下一條是死斷言）',
+    await page.evaluate(() => document.getElementById('entrySheet').className.includes('show')));
+  await page.evaluate(() => document.getElementById('btnDismiss').click());
+  await page.waitForTimeout(500);
+  const afterSilent = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('tenki.alert.outcomes.v1') || '[]'));
+  check('🔴 沒答那一題就略過 → 不寫（替他說話是更糟的那一邊）', afterSilent.length, 0);
+
+  // (b) 答了再略過 → 寫一筆，而且帶著那個答案
+  //
+  // ⚠️ **必須重載**。同標的冷卻會把第二則 ES1! 抑制掉（事件記錄寫「冷卻抑制」），
+  //    面板根本不浮出，於是 btnDismiss 點在一個沒有 pendingAlert 的頁面上 ——
+  //    斷言報「答了也沒寫」，而真正的原因在上一輪。冷卻是 in-memory 的，重載即清。
+  await page.goto(`${base}/decision-alert/`, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2500);
+  await page.evaluate(() => document.getElementById('btnSingle').click());
+  await page.waitForTimeout(900);
+  checkTruthy('前提：第二輪面板也浮出來了（冷卻沒有把它吃掉）',
+    await page.evaluate(() => document.getElementById('entrySheet').className.includes('show')));
+  await page.evaluate(() => {
+    const chips = document.querySelectorAll('#entryFlushChips button');
+    if (chips[1]) chips[1].click();   // 「不是急跌」
+  });
+  await page.waitForTimeout(250);
+  // ⚠️ `aria-pressed` 要**重新查**，不能拿點擊前那個節點 —— handler 會整組重畫，
+  //    手上那顆已經不在文件裡了。第一版同步讀它，拿到 "false" 而紀錄其實寫對了：
+  //    一條假紅，而它指的方向（「晶片沒被選起來」）是錯的。
+  const picked = await page.evaluate(() => {
+    const chips = document.querySelectorAll('#entryFlushChips button');
+    return chips[1] ? chips[1].getAttribute('aria-pressed') : null;
+  });
+  check('前提：那顆晶片真的被選起來了', picked, 'true');
+  await page.evaluate(() => document.getElementById('btnDismiss').click());
+  await page.waitForTimeout(500);
+  const afterAnswered = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('tenki.alert.outcomes.v1') || '[]'));
+  check('🔴 答了再略過 → 寫一筆', afterAnswered.length, 1);
+  if (afterAnswered.length === 1) {
+    const r = afterAnswered[0];
+    check('tag 是軸外那一個', r.outcomeTag, 'dismissed_at_arrival');
+    check('🔴 帶著他答的那個形狀', r.flushShape, 'no_elevator');
+    // 🔴 這一欄是節奏結構性看不見它的全部理由。
+    check('🔴 tradeResult 是 null（節奏看不到這一筆）', r.tradeResult, null);
+    // 🔴 0 會被印成 0:00 ——「用了 0 秒決策」。
+    check('🔴 沒有寫 durationSec（他沒跑過計時器）', r.durationSec, undefined);
+    checkTruthy('有時間戳（清單要排序）', typeof r.ts === 'number' && r.ts > 0);
+  }
+
+  // (c) 同一則快訊不會記兩筆（答案記完就清掉）
+  const cadenceAfter = await page.evaluate(() => {
+    const line = document.getElementById('entryCadence');
+    return line ? line.textContent : null;
+  });
+  // 🔴 節奏那一行**唯讀**，而這一刀之後它仍然不得宣稱今天沒有紀錄 ——
+  //    store 裡現在躺著一筆（略過），而那一行量的是進場。
+  checkTruthy(`🔴 節奏行不得說「沒有決策紀錄」（實際：${cadenceAfter}）`,
+    cadenceAfter === null || !cadenceAfter.includes('決策紀錄'));
+
+  await page.evaluate(() => localStorage.setItem('tenki.alert.outcomes.v1', '[]'));
+}
+
 check('整條鏈走完沒有任何 page error', pageErrors, []);
 
 await browser.close();
