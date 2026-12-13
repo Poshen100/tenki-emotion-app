@@ -1156,10 +1156,55 @@
     sheets = [];
   }
 
+  /**
+   * 略過也記一筆（規劃 `docs/research/MANCINI-REVIEW-2026-12.md` §2.2）。
+   *
+   * 為什麼要記：沒有急跌的那一天，他會做的事就是**按略過**。那正是方法論
+   * 裡最常發生、也最該被看見的一天 —— 而在這之前它只進事件記錄（`log()`），
+   * 決策 store 裡什麼都沒有，於是「我今天看了三則、都不是我的場」在畫面上
+   * 跟「我今天沒開過 App」長得一模一樣。
+   *
+   * 🔴 **只有答了形狀那一題才記**（founder 2026-12-13 拍板）。沒答的略過是
+   *    「他沒看」，不是「他看過之後決定不出手」—— 替他寫一筆就是替他說話。
+   * 🔴 **`tradeResult` 一律 null。** `countsAsTrade(null)` 是 false，所以
+   *    `resolveDayCadence()` 結構上看不到這一筆 —— 略過不消耗贏停額度、
+   *    不推進熔斷。這不是靠呼叫端小心，是靠這個欄位的值。
+   * 🔴 **`durationSec` 不寫。** 他沒有跑過計時器，而 0 會被印成「0:00」，
+   *    那是把「沒發生」講成「用了 0 秒決策」。
+   * ⚠️ 同一則快訊只記一筆：記完就把答案清掉，背景點擊與略過鍵不會各記一次。
+   *
+   * @param {Object} alert - 當下那一則快訊。
+   * @returns {boolean} 真的寫了嗎（沒答那一題就沒寫）。
+   */
+  function recordDismissal(alert) {
+    if (!alert) return false;
+    if (state.pendingFlushShape === null) return false;
+    saveOutcome({
+      ts: Date.now(),
+      symbol: alert.symbol,
+      outcomeTag: OUTCOME.DISMISSED_AT_ARRIVAL,
+      judgmentSchema: JUDGMENT_SCHEMA,
+      source: 'alert',
+      flushShape: state.pendingFlushShape,
+      originAlertId: alert.id || null,
+      // 快訊到達的那一刻（跟 `ts` 不同：`ts` 是他按略過的那一刻）。
+      // 沒帶就是沒帶 —— 不得拿 `Date.now()` 蓋掉它。
+      alertAt: typeof alert.receivedAt === 'number' && isFinite(alert.receivedAt)
+        ? alert.receivedAt : null,
+      tradeResult: null,
+    });
+    state.pendingFlushShape = null;
+    log('dismissed', alert.symbol + ' — 記為沒有進入決策');
+    return true;
+  }
+
   el.backdrop.addEventListener('click', function () {
     if (state.pendingOutcome) finalizeResult(); // 收束頁點背景 = 仍記錄
     if (state.pendingAlert) {
-      log('dismissed', state.pendingAlert.symbol);
+      // 🔴 背景點擊跟略過鍵是**同一件事** —— 他離開了這則快訊而沒有進入決策。
+      //    只在其中一條路上記，紀錄就會依他怎麼關掉面板而有無，而那不是一個
+      //    他做過的區別。記成功的話 `recordDismissal` 自己會寫事件記錄。
+      if (!recordDismissal(state.pendingAlert)) log('dismissed', state.pendingAlert.symbol);
       state.pendingAlert = null;
     }
     state.pendingGroup = null;
@@ -1167,7 +1212,9 @@
   });
 
   el.btnDismiss.addEventListener('click', function () {
-    if (state.pendingAlert) log('dismissed', state.pendingAlert.symbol);
+    if (state.pendingAlert && !recordDismissal(state.pendingAlert)) {
+      log('dismissed', state.pendingAlert.symbol);
+    }
     state.pendingAlert = null;
     closeSheets();
   });
