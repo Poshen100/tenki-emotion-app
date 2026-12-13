@@ -293,13 +293,26 @@
    * 兩種語意的紀錄不可靜默混成同一個百分比 —— 舊紀錄裡的 timed_out（乾等到底）在新語意
    * 下根本不算紀律。混算就直說混了幾筆，不假裝是同一條曲線。
    */
-  function schemaNote(records) {
+  // ═══════════════════════════════════════════════
+  // 🔴 以下五支是**會產生數字或紀律色的那些**。它們一律先走
+  //    `OUTCOME.decisionRecords()`，而且是**在函式裡面**過濾，不在呼叫端 ——
+  //    呼叫端有十處，漏掉一處不會報錯，只會讓那個數字悄悄變大一點。
+  //    略過要被看見（v6 的清單與 Timeline 混排、中性色），但它不在紀律那條軸上，
+  //    所以不得進任何分子或分母。
+  // ⚠️ 讀寫路徑（`saveOutcome` / `writeTradeResultById` / `acceptReturnTicket` /
+  //    `existingField`）與 `resolveDayCadence()` **不過濾**：前者讀整份再寫回去，
+  //    過濾一次就等於靜靜刪掉資料；後者靠 `tradeResult: null` 結構性看不到。
+  // ═══════════════════════════════════════════════
+
+  function schemaNote(all) {
+    var records = OUTCOME.decisionRecords(all);
     var legacy = 0;
     records.forEach(function (r) { if (r.judgmentSchema !== JUDGMENT_SCHEMA) legacy += 1; });
     return legacy > 0 && legacy < records.length ? '（含 ' + legacy + ' 筆舊語意）' : '';
   }
 
-  function rateText(records) {
+  function rateText(all) {
+    var records = OUTCOME.decisionRecords(all);
     if (records.length === 0) return '紀律完成率：—（資料累積中）';
     var d = 0;
     records.forEach(function (r) { if (isDisciplined(r.outcomeTag)) d += 1; });
@@ -994,8 +1007,12 @@
   /** 紀律脈絡 — 這個標的的真實計數（有出處，非泛泛統計）。 */
   function renderEntryDiscipline(alert) {
     var all = loadOutcomes();
-    var forSymbol = all.filter(function (r) { return r.symbol === alert.symbol; });
-    var scope = forSymbol.length >= 3 ? forSymbol : all;
+    // 🔴 這一塊整個是**紀律**近況（百分比、「N 次跟著流程」、紀律兩色的 strip），
+    //    所以範圍是「算一次決策的那些」。⚠️ 但下面那一行日界節奏吃的是 `all`
+    //    —— 它問的是「今天做了幾筆交易」，判準在 `tradeResult` 上，不在這裡。
+    var decided = OUTCOME.decisionRecords(all);
+    var forSymbol = decided.filter(function (r) { return r.symbol === alert.symbol; });
+    var scope = forSymbol.length >= 3 ? forSymbol : decided;
     var scoped = forSymbol.length >= 3;
 
     el.entryDiscLabel.textContent = scoped ? alert.symbol + ' 紀律近況' : '紀律近況';
@@ -1628,7 +1645,8 @@
   // 完成率數字遞增（0 → 最終%）。末值與 rateText 的數字完全一致（供頁面與測試對齊）。
   // ⚠️ 標題文字「紀律完成率：」不再由這裡印 —— 它現在是表頭左邊那個微標籤。
   // rateText() 本身一個字不動：進入決策面板（renderEntryDiscipline）還在共用它。
-  function countUpRate(records, animate) {
+  function countUpRate(all, animate) {
+    var records = OUTCOME.decisionRecords(all);
     var node = el.resultRate;
     if (!node) return;
     if (records.length === 0) { setRateNode(node, '—', '（資料累積中）'); return; }
@@ -1678,7 +1696,10 @@
   var MOMENTUM_MIN = 2;
 
   // momentum strip：最近 N 次收束（鏡射 domain selectRecentOutcomes），最右＝本次高亮。
-  function renderMomentumStrip(records) {
+  function renderMomentumStrip(all) {
+    // 🔴 這條 strip 的每一格吃 `segColor()`，而 `segColor()` 只有紀律兩色 ——
+    //    一筆略過進來會被塗成其中一個，也就是在宣稱一件沒發生的事。
+    var records = OUTCOME.decisionRecords(all);
     var strip = el.resultStrip;
     if (!strip) return;
     strip.textContent = '';
@@ -1760,7 +1781,8 @@
     });
   }
 
-  function disciplineRate(records) {
+  function disciplineRate(all) {
+    var records = OUTCOME.decisionRecords(all);
     if (records.length === 0) return 0;
     var d = 0;
     records.forEach(function (r) { if (isDisciplined(r.outcomeTag)) d += 1; });

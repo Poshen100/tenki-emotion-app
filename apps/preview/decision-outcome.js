@@ -600,7 +600,11 @@
    *            excludedNoReading:number, excludedStale:number, total:number}}
    */
   function disciplineByBand(records) {
-    var list = Array.isArray(records) ? records : [];
+    // 🔴 分母要先把軸外那些拿掉。一筆略過**本來就有讀數**（抵達面板量的），
+    //    所以它會乾乾淨淨地歸進某個帶位，然後以「這個帶位有一筆不算紀律」
+    //    的身分壓低那一格 —— 而他那一刻根本沒有做任何決策可以不紀律。
+    //    這是整條污染清單裡最難看出來的一處：它不但不報錯，還歸得很合理。
+    var list = decisionRecords(Array.isArray(records) ? records : []);
     var stats = [];
     var attributed = 0;
     for (var i = 0; i < BAND_ORDER.length; i++) {
