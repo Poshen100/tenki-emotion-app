@@ -614,22 +614,41 @@ await page.waitForTimeout(300);
   // 2026-09-21 顏色從 `var(--good)` 改成紀律色時它會紅，那是**預期的紅**。
   check('Timeline 的點有 outcome 顏色，不是 fallback 灰', dot.fill, 'var(--zone-clear)');
 
-  // 🔴 真正的不變量：**每一個 tag 的 fill 都要跟 isDisciplined 一致**。
-  // 上面那條只看得到「這一筆」，而壞法是「某一個 tag 被單獨挑了一個顏色」——
+  // 🔴 真正的不變量：**每一個 tag 的 fill 都由它在紀律那條軸上的位置推出來**，
+  // 沒有人被單獨挑色。壞法是「某一個 tag 被挑了一個自己的顏色」——
   // `judged_entered` 綠、`judged_stood_down` 青就是這樣來的（兩個都算紀律）。
+  //
+  // 🔴 2026-12-13（刀 1b）：這條規則從**兩色**變成**三色**，因為多了一類紀錄是
+  //    「不在那條軸上」—— 略過（他看過、答了形狀那一題、然後沒有進入決策）。
+  //    它既不是紀律也不是破紀律，所以給它軸上任何一色都是在宣稱一件沒發生的事。
+  //    ⚠️ 舊版這兩條會在這一刀上紅，那是**預期的紅**：規則本身換了，不是實作漂了。
+  //    （同 2026-09-21 顏色從 `--good` 換成紀律色時上面那條紅的性質。）
   const fillMap = await page.evaluate(() => {
-    const V = window.TENKI_OUTCOME.OUTCOME_VIEW;
+    const O = window.TENKI_OUTCOME;
+    const V = O.OUTCOME_VIEW;
     return Object.keys(V).map((tag) => ({
-      tag, fill: V[tag].fill, disciplined: window.TENKI_OUTCOME.isDisciplined(tag),
+      tag, fill: V[tag].fill, hollow: !!V[tag].hollow,
+      disciplined: O.isDisciplined(tag),
+      onAxis: O.countsAsDecision(tag),
     }));
   });
-  checkTruthy2(`掃得到全部 outcome（${fillMap.length} 個，0 個＝這條是死斷言）`, fillMap.length >= 6);
-  const wrong = fillMap.filter((x) => x.fill !== (x.disciplined ? 'var(--zone-clear)' : 'var(--zone-strain)'));
-  check('🔴 每個 outcome 的顏色都跟 isDisciplined() 一致（沒有人被單獨挑色）',
+  checkTruthy2(`掃得到全部 outcome（${fillMap.length} 個，0 個＝這條是死斷言）`, fillMap.length >= 7);
+  const expectFill = (x) => {
+    if (!x.onAxis) return 'var(--n-400)';
+    return x.disciplined ? 'var(--zone-clear)' : 'var(--zone-strain)';
+  };
+  const wrong = fillMap.filter((x) => x.fill !== expectFill(x));
+  check('🔴 每個 outcome 的顏色都由它在紀律軸上的位置推出來（沒有人被單獨挑色）',
     wrong.map((x) => `${x.tag}=${x.fill}`), []);
-  // 兩組必須真的分得開 —— 全部同色的話上面那條也會綠
-  check('🔴 而且兩組真的是不同的顏色（不是全部塗成同一個）',
-    new Set(fillMap.map((x) => x.fill)).size, 2);
+  // 三組必須真的分得開 —— 全部同色的話上面那條也會綠
+  check('🔴 而且三組真的是三個不同的顏色（軸上兩端 + 軸外）',
+    new Set(fillMap.map((x) => x.fill)).size, 3);
+  // 🔴 成對的一半：顏色一個人撐不住軸外這個宣稱（灰也是「認不得的 tag」的
+  //    fallback），所以軸外那一格要空心 —— 而且**只有它**空心。
+  check('🔴 軸外的那些是空心的',
+    fillMap.filter((x) => !x.onAxis && !x.hollow).map((x) => x.tag), []);
+  check('🔴 軸上的沒有一個是空心的（否則形狀這個區分就沒了）',
+    fillMap.filter((x) => x.onAxis && x.hollow).map((x) => x.tag), []);
   check('Timeline 那一列認得出流程與結果', dot.desc, 'Mancini FBD · 判定成立 · 已進場');
 
   // ══════════════════════════════════════════════════════════════════
