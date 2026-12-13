@@ -138,7 +138,17 @@ function resolveWinState(runnerOutcome: RunnerOutcome | undefined): DayCadenceSt
 function contextFor(state: DayCadenceState, tradesToday: number): string {
   switch (state) {
     case 'fresh':
-      return '今天還沒有決策紀錄';
+      // 🔴 This line used to read 「今天還沒有決策紀錄」 — false whenever today
+      // holds records that did not reach the market. Two stood-down decisions
+      // (`no_entry`) leave `tradesToday` at 0, and the surface then told him he
+      // had no record of today at all, having just written two. The filter
+      // above is `countsAsTrade`, so the only thing this state knows is that
+      // nothing today says he entered — so that is all it may say. An
+      // alert he dismissed is the same shape, which is how this was found
+      // (`docs/research/MANCINI-REVIEW-2026-12.md` §2.2).
+      // ⚠️ A legacy record with `tradeResult: null` is unknowable either way;
+      // 「沒有進場的紀錄」 stays true for it because no record claims an entry.
+      return '今天還沒有進場的紀錄';
     case 'stop_after_win':
       return '今天第 1 筆 · 上一筆達到目標';
     case 'holding_runner':

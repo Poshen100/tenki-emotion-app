@@ -1255,7 +1255,7 @@ console.log('\n── 日界節奏的事實行 ──');
   const FIXED_NOW = Date.UTC(2026, 0, 15, 17, 0, 0);
   // 情境表與 domain 的 jest 斷言同一組 —— 兩邊算出不同答案就是漂移。
   const CASES = [
-    ['沒有紀錄 → fresh', [], 'fresh', '今天還沒有決策紀錄'],
+    ['沒有紀錄 → fresh', [], 'fresh', '今天還沒有進場的紀錄'],
     ['一筆達到目標 → stop_after_win（贏停）',
       [[-2 * H, 'profit_taken']], 'stop_after_win', '今天第 1 筆 · 上一筆達到目標'],
     ['🔴 一筆未回填仍然算一筆（second_chance，不是 fresh）',
@@ -1266,9 +1266,9 @@ console.log('\n── 日界節奏的事實行 ──');
     ['🔴 未回填 + 停損 → day_complete，不宣稱驗證不了的雙輸',
       [[-3 * H, 'pending'], [-2 * H, 'stopped_out']], 'day_complete', '今天已完成 2 筆'],
     ['🔴 no_entry 不吃額度（收手是紀律，不是交易）',
-      [[-2 * H, 'no_entry'], [-1 * H, 'no_entry']], 'fresh', '今天還沒有決策紀錄'],
+      [[-2 * H, 'no_entry'], [-1 * H, 'no_entry']], 'fresh', '今天還沒有進場的紀錄'],
     ['🔴 契約前的紀錄（沒有這一欄）不猜、不計入',
-      [[-2 * H, undefined]], 'fresh', '今天還沒有決策紀錄'],
+      [[-2 * H, undefined]], 'fresh', '今天還沒有進場的紀錄'],
     // ── profit protection mode：贏了那一天的三種狀態（founder 2026-12-12）──
     // 🔴 第三欄是 `runnerOutcome`。上面那條「一筆達到目標 → stop_after_win」
     //    不給第三欄，所以它同時是「**沒答**的行為逐字不變」那條迴歸守門。

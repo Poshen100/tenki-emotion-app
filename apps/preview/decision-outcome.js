@@ -342,7 +342,10 @@
   }
 
   function cadenceContext(state, tradesToday) {
-    if (state === 'fresh') return '今天還沒有決策紀錄';
+    // 🔴 原本是「今天還沒有決策紀錄」—— 今天有不進場的紀錄時那是假的
+    //    （兩筆判定不成立照樣 tradesToday = 0）。這個狀態唯一知道的是
+    //    「今天沒有任何紀錄說他進場了」。理由全文在 day-cadence.ts。
+    if (state === 'fresh') return '今天還沒有進場的紀錄';
     if (state === 'stop_after_win') return '今天第 1 筆 · 上一筆達到目標';
     if (state === 'holding_runner') return '今天第 1 筆 · runner 還在跑';
     if (state === 'runner_stopped') return '今天第 1 筆 · runner 結構失效才出';

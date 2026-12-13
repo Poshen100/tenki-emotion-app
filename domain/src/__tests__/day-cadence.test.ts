@@ -362,3 +362,48 @@ describe('resolveDayCadence — profit protection mode', () => {
     expect(out.state).toBe('day_complete');
   });
 });
+
+// ═══════════════════════════════════════════════════════════
+// `fresh` 的那一句（2026-12-13）
+//
+// 🔴 它原本是「今天還沒有決策紀錄」，而這個狀態的判準是 `countsAsTrade` ——
+//    兩筆判定不成立（`no_entry`）照樣讓 `tradesToday` 是 0，於是畫面在他
+//    剛寫完兩筆紀錄之後告訴他今天什麼紀錄都沒有。被略過的快訊是同一個形狀，
+//    這也是它被發現的方式（`docs/research/MANCINI-REVIEW-2026-12.md` §2.2）。
+// ⚠️ 這裡釘的是「那句話不得宣稱一件它不知道的事」，不是某一種措辭 ——
+//    所以斷言分兩半：狀態逐字不變、而那句話不得再說「沒有紀錄」。
+// ═══════════════════════════════════════════════════════════
+describe('resolveDayCadence — fresh 的那一句不得否認已經存在的紀錄', () => {
+  it('🔴 今天兩筆判定不成立 → 狀態仍是 fresh（額度沒動用，行為不變）', () => {
+    const out = resolveDayCadence(
+      [rec('no_entry', -2 * 60 * MIN), rec('no_entry', -60 * MIN)],
+      MORNING_ET,
+    );
+    expect(out.state).toBe('fresh');
+    expect(out.tradesToday).toBe(0);
+  });
+
+  it('🔴 但那句話不得說「今天還沒有決策紀錄」—— 他今天寫了兩筆', () => {
+    const out = resolveDayCadence(
+      [rec('no_entry', -2 * 60 * MIN), rec('no_entry', -60 * MIN)],
+      MORNING_ET,
+    );
+    expect(out.contextZh).not.toContain('決策紀錄');
+    expect(out.contextZh).not.toContain('沒有紀錄');
+  });
+
+  it('⚠️ 一筆都沒有的那一天也走同一句 —— 兩種情形共用一句，所以它必須對兩者都真', () => {
+    const none = resolveDayCadence([], MORNING_ET);
+    const stoodDown = resolveDayCadence([rec('no_entry', -60 * MIN)], MORNING_ET);
+    expect(none.state).toBe('fresh');
+    expect(stoodDown.state).toBe('fresh');
+    expect(none.contextZh).toBe(stoodDown.contextZh);
+  });
+
+  it('🔴 那一句仍然只陳述事實，不下指示', () => {
+    const line = resolveDayCadence([], MORNING_ET).contextZh;
+    for (const word of ['可以', '應該', '建議', '請', '去', '最好']) {
+      expect(line).not.toContain(word);
+    }
+  });
+});
