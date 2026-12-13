@@ -114,6 +114,104 @@
    紀律統計要決定它算不算、以及「它算不算今天第幾筆」（答錯會污染節奏熔斷）。
    那是**自己的一刀**，不得順手做掉。
 
+### 2.2 🔴 刀 1b：略過也記一筆（founder 2026-12-13「也記一筆，用不同顏色做區分，幫我規劃怎樣不會污染節奏」）
+
+§2.1 第 2 點那個洞的補法。本節是這一刀的**規格**。
+
+#### 形狀（founder 2026-12-13 兩個選擇都採建議）
+
+| | 決定 | 為什麼 |
+|---|---|---|
+| **什麼時候記** | **答了那一題才記** | 那一筆存在的理由是他**告訴了我們一件事**。沒點就略過，我們只知道「面板關了」—— 記成「他看過、判斷了、沒出手」是替他說話，同 `flush-shape.ts` 的「沒答 ≠ 一個值」往上一層。而且它**自限流量**：清單不會被隨手滑掉的快訊灌滿 |
+| **怎麼呈現** | **同一條時間軸混排，用顏色區分** | 他讀的是「我今天這一天」。拆兩區會逼他自己去拼時間，而且 Session 頁 660px 的一屏預算已經很緊 |
+
+#### 紀錄長什麼樣
+
+```
+{ ts, outcomeTag: 'dismissed_at_arrival', tradeResult: null,
+  symbol, originAlertId, alertAt, anchorPrice, flushShape, source: 'alert',
+  judgmentSchema: 'structure_watch_v1' }
+```
+
+🔴 **沒有 `templateId`**（他沒選過模板 —— 那是「進入決策」之後的事）、
+沒有 `durationSec`／`marks`／`enteredAt`／`fbdConfirmation`（從來沒問過）。
+缺的欄位一律**不存在**，不寫 `null` 當佔位。
+
+#### 🔴 它算不算紀律 —— 不算，而且這是整節最重要的一條
+
+「看了快訊、沒有急跌、所以沒做」讀起來很像 §7 step 7（無觸發 → 不交易），
+而那正是 `judged_stood_down` 算紀律的理由。**但兩者差一件事**：
+`judged_stood_down` 是他**進了決策、看了結構、做出判定**；略過是他**根本沒進去**。
+
+把略過算成紀律，紀律完成率就變成**點幾下「略過」就能刷滿的數字** ——
+那是對這個產品最貴的一種污染，因為它壞掉之後看起來更漂亮。
+
+所以：**略過不在紀律軸上**。不是紀律、也不是破戒、**而且不進分母**。
+顏色就是在講這件事（見下）。
+
+#### 顏色：第三種，而且刻意是中性的
+
+`OUTCOME_VIEW` 今天只有兩個 fill，而且**由 `isDisciplined()` 推出來**
+（`--zone-clear` ↔ `--zone-strain`）。略過需要第三種，但：
+
+- 給它 `--zone-strain`（燒橙）＝ 把「沒出手」畫成失敗 → 替他打分 ❌
+- 給它 `--zone-clear`（青）＝ 宣稱它算紀律 → 上面那條紅線 ❌
+
+🔴 所以第三種只能是**中性灰**，而中性灰正好是這個產品裡唯一還沒有主人的色道
+（綠=success、青=ACTIVE、紫=Premium、燒橙=Strain、紅=error、金=SECURED、
+琥珀=可動層）。灰在這裡不是「沒設計」，它就是那句話：**這一筆不在那條軸上。**
+
+⚠️ 但灰已經被「認不得的 tag」當 fallback 用了（`outcomeDotV6` 的 `--n-400`），
+所以**形狀也要不同**：略過用**空心環**，三個既有的點都是實心。
+顏色＋形狀兩個維度都分開 → 色盲下也分得出（`docs/VISUAL-DIRECTION.md` §3.8）。
+
+⚠️ 那段「`fill` 一律由 `isDisciplined()` 推出來」的註解要**改寫**，不是繞過：
+新規則是「fill 由**這一筆在不在紀律軸上**推出來 —— 軸上兩端，軸外中性」。
+
+#### 🔴 污染清單（這一節是 founder 直接要的東西）
+
+新增一種紀錄 ＝ 把它丟進一個**已經有十幾個消費端**的 store。逐一列：
+
+| 消費端 | 現況 | 這一刀 |
+|---|---|---|
+| `resolveDayCadence()`（贏停／雙輸熔斷） | 只收 `countsAsTrade(tradeResult)` | ✅ **零修改** —— `tradeResult: null` 讓它結構上看不到。這是整個設計裡最強的一道保證：不是「記得過濾」，是**它根本進不來** |
+| `awaitsResult()` / L1 待填帶 | 要求 `judged_entered` | ✅ 零修改 |
+| 紀律完成率 `rateText` / `disciplineRate` | 分母 ＝ 全部紀錄 | 🔧 走 `decisionRecords()` |
+| `disciplineByBand()`（月曆那張圖） | 全部紀錄 | 🔧 走 `decisionRecords()` |
+| `schemaNote()`（舊語意筆數） | 全部紀錄 | 🔧 走 `decisionRecords()` |
+| 收束頁的完成率 | `loadOutcomes().concat(本筆)` | 🔧 走 `decisionRecords()` |
+| Session 頁「決策紀錄 · N 次」／`statCount` | `recs.length` | 🔧 只數決策 |
+| Session 摘要 `abandoned = count − entered − stoodDown` | **減法** | 🔴 **最危險的一條**。那行的註解說「用減法推，才不會因為以後多一個 tag 就默默漏掉一群紀錄」—— 多一個 tag 的結果不是漏掉，是**被標成「離開時沒有判定」**。那是一句關於他的假話 |
+| Timeline「未判定 N」 | `!isDisciplined` | 🔴 同上：略過會被數成「未判定」 |
+| Session 清單列 | 全部 | 👁 **要顯示**（中性色） |
+| Timeline strip 點 | 全部 | 👁 **要顯示**（中性色＋空心） |
+| CSV 匯出 | 讀原始 store | 👁 照出，補一欄 `flushShape` |
+| 寫入／查找路徑（`saveOutcome`／`writeTradeResultById`／`acceptReturnTicket`／`existingField`／`openSessionDetail`） | 讀全部再寫回 | 🔴 **一律維持 raw**。這幾支會把讀到的陣列**整個寫回 storage** —— 過濾掉略過紀錄等於**靜默刪資料** |
+
+#### 為什麼述詞是 denylist 不是 allowlist
+
+`countsAsDecision(tag)` 定義成「不是略過那一個」，不是「在一張決策 tag 白名單裡」。
+白名單會把**舊語意的紀錄**（`stayed_disciplined` / `timed_out` / `broke_discipline`）
+一起排掉，而那些是真的決策。代價是將來第二種非決策紀錄要記得加進 denylist ——
+所以 denylist 的內容由一條測試釘住，而且守門是**量畫面上的數字**，不是量那張表。
+
+#### 🔴 順手修一個既有的假話
+
+`resolveDayCadence` 的 `fresh` 那一句是「今天還沒有決策紀錄」。
+但 `judged_stood_down` → `no_entry` → **不計筆** → 今天判定不成立過一次之後，
+cadence 仍然是 `fresh`，而那句話**已經是假的**（今天明明有一筆決策紀錄）。
+這一刀只是讓它更常假。改成對 cadence 真正的主詞（當日額度）為真的那一句。
+
+#### 守門
+
+不是「檢查有沒有呼叫 `decisionRecords()`」（那種檢查量的是形式）。
+是**種 1 筆真決策 ＋ 2 筆略過，然後逐一量畫面上每一個數字**：
+節奏狀態、完成率的分子分母、`abandoned`、Timeline 未判定數、月曆 attributed、
+頁首次數 —— 全部必須只數到 1；而清單與 strip 必須看得到 3 筆，
+其中兩筆是中性色、空心。
+
+---
+
 ---
 
 ## 3. ✅ 刀 2（後閘）：Profit protection mode 變成一個真的狀態 —— **零新欄位**
