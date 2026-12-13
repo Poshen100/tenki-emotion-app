@@ -5,8 +5,10 @@ import {
   isWin,
   normalizeTradeResult,
 } from '../contracts/trade-result';
+import type { RunnerOutcome } from '../contracts/runner-ledger';
 import {
   DAILY_TRADE_BUDGET,
+  DAY_CADENCE_STATES,
   resolveDayCadence,
   resolveTradingDayKey,
 } from '../policies/day-cadence';
@@ -16,6 +18,19 @@ const MORNING_ET = Date.parse('2026-08-04T14:00:00Z');
 
 function rec(result: DomainTradeResult | null, offsetMs = 0) {
   return { ts: MORNING_ET + offsetMs, tradeResult: result };
+}
+
+/**
+ * A winning first trade carrying a runner report.
+ *
+ * ⚠️ Omitting `runnerOutcome` must leave the field **absent**, not undefined-
+ * valued-but-present, because the whole point of the fall-through is that an
+ * unreported ledger is indistinguishable from a record written before the
+ * ledger existed.
+ */
+function win(runnerOutcome?: RunnerOutcome, offsetMs = 0) {
+  const base = { ts: MORNING_ET + offsetMs, tradeResult: 'profit_taken' as const };
+  return runnerOutcome === undefined ? base : { ...base, runnerOutcome };
 }
 
 const MIN = 60_000;
@@ -184,7 +199,13 @@ describe('resolveDayCadence — compliance of the context line', () => {
         [rec('profit_taken'), rec('scratch', 20 * MIN)],
         MORNING_ET + 30 * MIN,
       ),
+      resolveDayCadence([win('still_running')], MORNING_ET + 30 * MIN),
+      resolveDayCadence([win('structure_failed')], MORNING_ET + 30 * MIN),
     ];
+    // 🔴 死斷言防護：每一個狀態都要真的被產出來過。少一格的話下面那個迴圈
+    //    會安靜地少掃一句文案 —— 而新狀態正是最可能帶進禁用詞的那一句。
+    expect([...new Set(cases.map((c) => c.state))].sort())
+      .toEqual([...DAY_CADENCE_STATES].sort());
     for (const out of cases) {
       expect(out.contextZh.length).toBeGreaterThan(0);
       for (const word of BANNED) {
@@ -269,6 +290,120 @@ describe('pending —— 未回填的結果', () => {
     const out = resolveDayCadence([rec('pending')], MORNING_ET + 30 * MIN);
     for (const banned of BANNED) {
       expect(out.contextZh).not.toContain(banned);
+    }
+  });
+});
+
+// ═══════════════════════════════════════════════
+// Profit protection mode —— 贏了那一天的三種狀態（founder 2026-12-12）
+// ═══════════════════════════════════════════════
+// 方法論的原話：贏了就坐在 runner 上整天不動，除非 runner **被掃出場**
+// 且有事先計劃好的新 setup。在這之前 `stop_after_win` 是個死胡同：結構把
+// runner 打掉之後，快訊照樣被收摺 —— 也就是在方法論允許出手的時候把快訊藏起來。
+//
+// 🔴 這一組最重要的兩條是 `cut_early` 與「沒答」：兩者都**留在 stop_after_win**。
+//    規則說的是 runner 被掃出場，不是他自己砍掉的；而沒答就是沒答。
+describe('resolveDayCadence — profit protection mode', () => {
+  it('runner 還在跑 → holding_runner（坐著不動，這就是 profit protection mode）', () => {
+    const out = resolveDayCadence([win('still_running')], MORNING_ET + 30 * MIN);
+    expect(out.state).toBe('holding_runner');
+    expect(out.contextZh).toBe('今天第 1 筆 · runner 還在跑');
+  });
+
+  it('結構失效才出 → runner_stopped（第二筆的條件之一成立）', () => {
+    const out = resolveDayCadence([win('structure_failed')], MORNING_ET + 30 * MIN);
+    expect(out.state).toBe('runner_stopped');
+    expect(out.contextZh).toBe('今天第 1 筆 · runner 結構失效才出');
+  });
+
+  it('🔴 結構還在就自己出了 → 仍然 stop_after_win（規則說的是被掃出場）', () => {
+    const out = resolveDayCadence([win('cut_early')], MORNING_ET + 30 * MIN);
+    expect(out.state).toBe('stop_after_win');
+  });
+
+  it('🔴 沒留 runner → stop_after_win（沒有東西可以停損出場）', () => {
+    const out = resolveDayCadence([win('no_runner')], MORNING_ET + 30 * MIN);
+    expect(out.state).toBe('stop_after_win');
+  });
+
+  it('🔴 沒報告 runner → stop_after_win，文案逐字不變（沒答 ≠ 一個值）', () => {
+    const out = resolveDayCadence([win()], MORNING_ET + 30 * MIN);
+    expect(out.state).toBe('stop_after_win');
+    // 既有紀錄（契約之前寫的、或他就是沒回答）行為與文案都不得改變
+    expect(out.contextZh).toBe('今天第 1 筆 · 上一筆達到目標');
+  });
+
+  it('🔴 holding_runner / runner_stopped 的文案都不宣稱「可以再做一筆」', () => {
+    const lines = [
+      resolveDayCadence([win('still_running')], MORNING_ET + 30 * MIN).contextZh,
+      resolveDayCadence([win('structure_failed')], MORNING_ET + 30 * MIN).contextZh,
+    ];
+    // 他的規則有**兩個** AND 條件，第二個（事先計劃好的 setup）還沒做。
+    for (const line of lines) {
+      for (const word of ['可以', '可', '再做', '還能', '允許', '解除']) {
+        expect(line).not.toContain(word);
+      }
+    }
+  });
+
+  it('runner 報告只在第一筆是贏的時候有分量（輸的那一筆照樣 second_chance）', () => {
+    const out = resolveDayCadence(
+      [{ ts: MORNING_ET, tradeResult: 'stopped_out', runnerOutcome: 'structure_failed' }],
+      MORNING_ET + 30 * MIN,
+    );
+    expect(out.state).toBe('second_chance');
+  });
+
+  it('🔴 兩筆之後 runner 報告不再改變狀態（第二筆開始走筆數規則）', () => {
+    const out = resolveDayCadence(
+      [win('still_running'), rec('stopped_out', 20 * MIN)],
+      MORNING_ET + 30 * MIN,
+    );
+    expect(out.state).toBe('day_complete');
+  });
+});
+
+// ═══════════════════════════════════════════════════════════
+// `fresh` 的那一句（2026-12-13）
+//
+// 🔴 它原本是「今天還沒有決策紀錄」，而這個狀態的判準是 `countsAsTrade` ——
+//    兩筆判定不成立（`no_entry`）照樣讓 `tradesToday` 是 0，於是畫面在他
+//    剛寫完兩筆紀錄之後告訴他今天什麼紀錄都沒有。被略過的快訊是同一個形狀，
+//    這也是它被發現的方式（`docs/research/MANCINI-REVIEW-2026-12.md` §2.2）。
+// ⚠️ 這裡釘的是「那句話不得宣稱一件它不知道的事」，不是某一種措辭 ——
+//    所以斷言分兩半：狀態逐字不變、而那句話不得再說「沒有紀錄」。
+// ═══════════════════════════════════════════════════════════
+describe('resolveDayCadence — fresh 的那一句不得否認已經存在的紀錄', () => {
+  it('🔴 今天兩筆判定不成立 → 狀態仍是 fresh（額度沒動用，行為不變）', () => {
+    const out = resolveDayCadence(
+      [rec('no_entry', -2 * 60 * MIN), rec('no_entry', -60 * MIN)],
+      MORNING_ET,
+    );
+    expect(out.state).toBe('fresh');
+    expect(out.tradesToday).toBe(0);
+  });
+
+  it('🔴 但那句話不得說「今天還沒有決策紀錄」—— 他今天寫了兩筆', () => {
+    const out = resolveDayCadence(
+      [rec('no_entry', -2 * 60 * MIN), rec('no_entry', -60 * MIN)],
+      MORNING_ET,
+    );
+    expect(out.contextZh).not.toContain('決策紀錄');
+    expect(out.contextZh).not.toContain('沒有紀錄');
+  });
+
+  it('⚠️ 一筆都沒有的那一天也走同一句 —— 兩種情形共用一句，所以它必須對兩者都真', () => {
+    const none = resolveDayCadence([], MORNING_ET);
+    const stoodDown = resolveDayCadence([rec('no_entry', -60 * MIN)], MORNING_ET);
+    expect(none.state).toBe('fresh');
+    expect(stoodDown.state).toBe('fresh');
+    expect(none.contextZh).toBe(stoodDown.contextZh);
+  });
+
+  it('🔴 那一句仍然只陳述事實，不下指示', () => {
+    const line = resolveDayCadence([], MORNING_ET).contextZh;
+    for (const word of ['可以', '應該', '建議', '請', '去', '最好']) {
+      expect(line).not.toContain(word);
     }
   });
 });

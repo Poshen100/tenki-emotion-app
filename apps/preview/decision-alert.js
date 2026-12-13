@@ -293,13 +293,26 @@
    * 兩種語意的紀錄不可靜默混成同一個百分比 —— 舊紀錄裡的 timed_out（乾等到底）在新語意
    * 下根本不算紀律。混算就直說混了幾筆，不假裝是同一條曲線。
    */
-  function schemaNote(records) {
+  // ═══════════════════════════════════════════════
+  // 🔴 以下五支是**會產生數字或紀律色的那些**。它們一律先走
+  //    `OUTCOME.decisionRecords()`，而且是**在函式裡面**過濾，不在呼叫端 ——
+  //    呼叫端有十處，漏掉一處不會報錯，只會讓那個數字悄悄變大一點。
+  //    略過要被看見（v6 的清單與 Timeline 混排、中性色），但它不在紀律那條軸上，
+  //    所以不得進任何分子或分母。
+  // ⚠️ 讀寫路徑（`saveOutcome` / `writeTradeResultById` / `acceptReturnTicket` /
+  //    `existingField`）與 `resolveDayCadence()` **不過濾**：前者讀整份再寫回去，
+  //    過濾一次就等於靜靜刪掉資料；後者靠 `tradeResult: null` 結構性看不到。
+  // ═══════════════════════════════════════════════
+
+  function schemaNote(all) {
+    var records = OUTCOME.decisionRecords(all);
     var legacy = 0;
     records.forEach(function (r) { if (r.judgmentSchema !== JUDGMENT_SCHEMA) legacy += 1; });
     return legacy > 0 && legacy < records.length ? '（含 ' + legacy + ' 筆舊語意）' : '';
   }
 
-  function rateText(records) {
+  function rateText(all) {
+    var records = OUTCOME.decisionRecords(all);
     if (records.length === 0) return '紀律完成率：—（資料累積中）';
     var d = 0;
     records.forEach(function (r) { if (isDisciplined(r.outcomeTag)) d += 1; });
@@ -390,6 +403,9 @@
     // readActiveDecision()（/v3/ 寫的跨頁快照）。
     pendingOutcome: null,
     pendingAlert: null,
+    // 刀 1 那一題的答案，只活到交棒為止。
+    // 🔴 **初值是 null，不是 'no_elevator'** —— 沒點就是沒點。
+    pendingFlushShape: null,
     entryGate: 'no_reading',
     entryAgeTimer: null,
     pendingGroup: null,
@@ -401,6 +417,7 @@
     'stateCard', 'stateDot', 'stateLine', 'stateSub', 'btnSingle', 'btnMulti', 'btnRepeat',
     'silentArea', 'logList', 'backdrop', 'entrySheet',
     'entryPing', 'entrySymbol', 'entryCond', 'entryAge', 'entrySource', 'entryAnchor', 'entryChips',
+    'entryFlush', 'entryFlushQ', 'entryFlushChips',
     'entryNote', 'entryState', 'entryBand', 'entryReadingAge', 'entryRescan', 'entryEvidence',
     'entryDiscLabel', 'entryDiscRate', 'entryStrip', 'entryDiscipline', 'entryCadence', 'entryCost',
     'btnDismiss', 'btnEngage',
@@ -624,11 +641,24 @@
   }
 
   /**
-   * 會讓快訊收摺的節奏狀態 —— §6.1 **明文的兩個停手點**。
+   * 會讓快訊收摺的節奏狀態 —— §6.1 **明文的兩個停手點**，贏停那一邊現在有三格。
+   *
    * ⚠️ `day_complete` 不在內：domain 的註解自己就說它是「較弱的事實」
    * （額度用完 ≠ 方法論叫你停手），而階段 B 的事實行已經在陳述它。
+   *
+   * 🔴 `runner_stopped` 刻意**不在內**（founder 2026-12-12）。方法論的原話是
+   *    贏了就坐在 runner 上整天不動，除非 runner 被掃出場 —— 在這之前
+   *    `stop_after_win` 是個死胡同，結構把 runner 打掉之後快訊照樣被收摺，
+   *    也就是在他自己的規則允許出手的時候把快訊藏起來。
+   * 🔴 但解除收摺**不等於**「可以再做一筆」。他的規則有兩個 AND 條件，第二個
+   *    （事先計劃好的新 setup）還沒做，所以這裡只做一件事：讓那則快訊照常浮出。
+   *    任何地方的文案都不得把這個狀態講成許可。
+   * 🔴 `holding_runner` 在內，而 `cut_early` / `no_runner` / **沒答** 走的是
+   *    `stop_after_win`（也在內）—— 推不出 runner 在哪裡的時候一律鎖著，
+   *    行為逐字維持收摺前的樣子。分流與理由見 `decision-outcome.js`
+   *    的 `resolveWinState`。
    */
-  var CADENCE_COLLAPSE_STATES = ['stop_after_win', 'circuit_break'];
+  var CADENCE_COLLAPSE_STATES = ['stop_after_win', 'holding_runner', 'circuit_break'];
 
   // ── Delivery policy（mirror of domain alert-policy 判定順序）──
   //
@@ -826,6 +856,9 @@
   function surfaceAlert(alert) {
     state.lastSurfacedAtBySymbol[alert.symbol] = Date.now();
     state.pendingAlert = alert;
+    // 🔴 新的一則快訊 ＝ 新的一題。上一則的答案不得跟著走 ——
+    //    那會讓這一筆紀錄替他說一句他是對**別的那一波**說的話。
+    state.pendingFlushShape = null;
     log('surfaced', alert.symbol + ' — 決策入口開啟');
 
     renderEntryPanel(alert);
@@ -837,6 +870,45 @@
   }
 
   // ── 進入決策：交易者儀器面板 ──
+
+  /**
+   * 刀 1 那一題：這一波是急跌下來的嗎（規劃 §2）。
+   *
+   * 🔴 **它不擋「進入決策」。** 沒答、答哪一顆，那顆鍵都照樣按得下去 ——
+   *    TENKI 記錄、不禁止。擋下去就從「他的日誌」變成「執行許可」，
+   *    而 TENKI 連價格都沒在看。依據同 `/v3/` 判定鍵那條既有紅線。
+   * 🔴 **再點同一顆取消選取**（`sel` → 無）。誤觸收得回來，而且「沒答」
+   *    必須回得去 —— 不可逆的誤觸會讓這筆紀錄從此替他說一句他沒說過的話。
+   *    判準與 `/v3/` 判定列那三顆確認晶片完全相同。
+   * 🔴 答案**不寫進任何 store**，只放在 `state` 上，由交棒信物帶去 /v3/。
+   *    這一刻還沒有決策、也沒有紀錄可以 patch。
+   * ⚠️ 兩顆的字與選中態完全一樣，沒有語意色、沒有圖示、沒有形容詞。
+   */
+  function renderEntryFlush() {
+    if (!el.entryFlush) return;
+    var OUT = window.TENKI_OUTCOME;
+    // HTML 上的 `hidden` 只是**渲染前**的狀態（空區塊不要先佔一截邊距）。
+    // ⚠️ 這裡刻意沒有條件：這一題對**每一則**快訊都成立。
+    //    將來若有人想加一個條件，先去想清楚「不問這一題的快訊」是什麼意思 ——
+    //    他自己的原文是「I am only ever doing 1 of two things」，沒有第三種。
+    el.entryFlush.hidden = false;
+    el.entryFlushQ.textContent = OUT.FLUSH_SHAPE_QUESTION;
+    el.entryFlushChips.textContent = '';
+    OUT.FLUSH_SHAPE_CHIPS.forEach(function (opt) {
+      var chip = document.createElement('button');
+      var picked = state.pendingFlushShape === opt.value;
+      chip.className = 'result-chip' + (picked ? ' sel' : '');
+      chip.type = 'button';
+      chip.textContent = opt.label;
+      chip.setAttribute('data-flush-shape', opt.value);
+      chip.setAttribute('aria-pressed', picked ? 'true' : 'false');
+      chip.addEventListener('click', function () {
+        state.pendingFlushShape = picked ? null : opt.value;
+        renderEntryFlush();
+      });
+      el.entryFlushChips.appendChild(chip);
+    });
+  }
 
   /** 訊號讀出 + 出處 + 情境 chips + 狀態槽 + 紀律脈絡 + 成本預期。 */
   function renderEntryPanel(alert) {
@@ -883,6 +955,7 @@
 
     el.entryNote.textContent = alert.note || '';
 
+    renderEntryFlush();
     renderEntryState();
     renderEntryDiscipline(alert);
     renderEntryCost(alert);
@@ -934,8 +1007,12 @@
   /** 紀律脈絡 — 這個標的的真實計數（有出處，非泛泛統計）。 */
   function renderEntryDiscipline(alert) {
     var all = loadOutcomes();
-    var forSymbol = all.filter(function (r) { return r.symbol === alert.symbol; });
-    var scope = forSymbol.length >= 3 ? forSymbol : all;
+    // 🔴 這一塊整個是**紀律**近況（百分比、「N 次跟著流程」、紀律兩色的 strip），
+    //    所以範圍是「算一次決策的那些」。⚠️ 但下面那一行日界節奏吃的是 `all`
+    //    —— 它問的是「今天做了幾筆交易」，判準在 `tradeResult` 上，不在這裡。
+    var decided = OUTCOME.decisionRecords(all);
+    var forSymbol = decided.filter(function (r) { return r.symbol === alert.symbol; });
+    var scope = forSymbol.length >= 3 ? forSymbol : decided;
     var scoped = forSymbol.length >= 3;
 
     el.entryDiscLabel.textContent = scoped ? alert.symbol + ' 紀律近況' : '紀律近況';
@@ -1096,10 +1173,55 @@
     sheets = [];
   }
 
+  /**
+   * 略過也記一筆（規劃 `docs/research/MANCINI-REVIEW-2026-12.md` §2.2）。
+   *
+   * 為什麼要記：沒有急跌的那一天，他會做的事就是**按略過**。那正是方法論
+   * 裡最常發生、也最該被看見的一天 —— 而在這之前它只進事件記錄（`log()`），
+   * 決策 store 裡什麼都沒有，於是「我今天看了三則、都不是我的場」在畫面上
+   * 跟「我今天沒開過 App」長得一模一樣。
+   *
+   * 🔴 **只有答了形狀那一題才記**（founder 2026-12-13 拍板）。沒答的略過是
+   *    「他沒看」，不是「他看過之後決定不出手」—— 替他寫一筆就是替他說話。
+   * 🔴 **`tradeResult` 一律 null。** `countsAsTrade(null)` 是 false，所以
+   *    `resolveDayCadence()` 結構上看不到這一筆 —— 略過不消耗贏停額度、
+   *    不推進熔斷。這不是靠呼叫端小心，是靠這個欄位的值。
+   * 🔴 **`durationSec` 不寫。** 他沒有跑過計時器，而 0 會被印成「0:00」，
+   *    那是把「沒發生」講成「用了 0 秒決策」。
+   * ⚠️ 同一則快訊只記一筆：記完就把答案清掉，背景點擊與略過鍵不會各記一次。
+   *
+   * @param {Object} alert - 當下那一則快訊。
+   * @returns {boolean} 真的寫了嗎（沒答那一題就沒寫）。
+   */
+  function recordDismissal(alert) {
+    if (!alert) return false;
+    if (state.pendingFlushShape === null) return false;
+    saveOutcome({
+      ts: Date.now(),
+      symbol: alert.symbol,
+      outcomeTag: OUTCOME.DISMISSED_AT_ARRIVAL,
+      judgmentSchema: JUDGMENT_SCHEMA,
+      source: 'alert',
+      flushShape: state.pendingFlushShape,
+      originAlertId: alert.id || null,
+      // 快訊到達的那一刻（跟 `ts` 不同：`ts` 是他按略過的那一刻）。
+      // 沒帶就是沒帶 —— 不得拿 `Date.now()` 蓋掉它。
+      alertAt: typeof alert.receivedAt === 'number' && isFinite(alert.receivedAt)
+        ? alert.receivedAt : null,
+      tradeResult: null,
+    });
+    state.pendingFlushShape = null;
+    log('dismissed', alert.symbol + ' — 記為沒有進入決策');
+    return true;
+  }
+
   el.backdrop.addEventListener('click', function () {
     if (state.pendingOutcome) finalizeResult(); // 收束頁點背景 = 仍記錄
     if (state.pendingAlert) {
-      log('dismissed', state.pendingAlert.symbol);
+      // 🔴 背景點擊跟略過鍵是**同一件事** —— 他離開了這則快訊而沒有進入決策。
+      //    只在其中一條路上記，紀錄就會依他怎麼關掉面板而有無，而那不是一個
+      //    他做過的區別。記成功的話 `recordDismissal` 自己會寫事件記錄。
+      if (!recordDismissal(state.pendingAlert)) log('dismissed', state.pendingAlert.symbol);
       state.pendingAlert = null;
     }
     state.pendingGroup = null;
@@ -1107,7 +1229,9 @@
   });
 
   el.btnDismiss.addEventListener('click', function () {
-    if (state.pendingAlert) log('dismissed', state.pendingAlert.symbol);
+    if (state.pendingAlert && !recordDismissal(state.pendingAlert)) {
+      log('dismissed', state.pendingAlert.symbol);
+    }
     state.pendingAlert = null;
     closeSheets();
   });
@@ -1340,6 +1464,12 @@
       // 沒帶就是沒帶（null），不得拿 `Date.now()` 蓋掉它。
       alertAt: typeof alert.receivedAt === 'number' && isFinite(alert.receivedAt)
         ? alert.receivedAt : null,
+      // 🔴 刀 1 那一題的答案（規劃 §2）。沒點就是 null。
+      //    ⚠️ 這裡的 null 是**傳輸層**的「沒有」，跟 `price`／`alertAt` 同一種；
+      //    「整個欄位不存在」那條紅線守在寫進紀錄的那一關（v6 `saveV6Outcome`）。
+      //    認值走共用模組、而且只在收端認一次（`readFlushShape`）——
+      //    兩端各認一次就會長出兩套判準。
+      flushShape: state.pendingFlushShape,
       ts: Date.now(),
     };
     try { localStorage.setItem(HANDOFF_KEY, JSON.stringify(payload)); }
@@ -1515,7 +1645,8 @@
   // 完成率數字遞增（0 → 最終%）。末值與 rateText 的數字完全一致（供頁面與測試對齊）。
   // ⚠️ 標題文字「紀律完成率：」不再由這裡印 —— 它現在是表頭左邊那個微標籤。
   // rateText() 本身一個字不動：進入決策面板（renderEntryDiscipline）還在共用它。
-  function countUpRate(records, animate) {
+  function countUpRate(all, animate) {
+    var records = OUTCOME.decisionRecords(all);
     var node = el.resultRate;
     if (!node) return;
     if (records.length === 0) { setRateNode(node, '—', '（資料累積中）'); return; }
@@ -1565,7 +1696,10 @@
   var MOMENTUM_MIN = 2;
 
   // momentum strip：最近 N 次收束（鏡射 domain selectRecentOutcomes），最右＝本次高亮。
-  function renderMomentumStrip(records) {
+  function renderMomentumStrip(all) {
+    // 🔴 這條 strip 的每一格吃 `segColor()`，而 `segColor()` 只有紀律兩色 ——
+    //    一筆略過進來會被塗成其中一個，也就是在宣稱一件沒發生的事。
+    var records = OUTCOME.decisionRecords(all);
     var strip = el.resultStrip;
     if (!strip) return;
     strip.textContent = '';
@@ -1647,7 +1781,8 @@
     });
   }
 
-  function disciplineRate(records) {
+  function disciplineRate(all) {
+    var records = OUTCOME.decisionRecords(all);
     if (records.length === 0) return 0;
     var d = 0;
     records.forEach(function (r) { if (isDisciplined(r.outcomeTag)) d += 1; });

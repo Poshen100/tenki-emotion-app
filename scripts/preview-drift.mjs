@@ -226,7 +226,7 @@ function stringArrayConst(src, name) {
   return [...src.slice(open + 1, close).matchAll(/'([^']+)'/g)].map((m) => m[1]);
 }
 
-check('DAY_CADENCE_STATES 五個狀態一致（含順序）',
+check('DAY_CADENCE_STATES 七個狀態一致（含順序）',
   stringArrayConst(CADENCE_MIRROR, 'DAY_CADENCE_STATES'),
   stringArrayConst(CADENCE_TS, 'DAY_CADENCE_STATES'));
 
@@ -234,11 +234,18 @@ check('DAY_CADENCE_STATES 五個狀態一致（含順序）',
 checkTruthy('domain 的結果枚舉含 pending',
   (stringArrayConst(TRADE_TS, 'DOMAIN_TRADE_RESULTS') || []).includes('pending'));
 
-// 五句事實行逐字比對。TS 在 switch 裡、鏡射在 if 鏈裡，所以比的是「出現了哪些
+// 七句事實行逐字比對。TS 在 switch 裡、鏡射在 if 鏈裡，所以比的是「出現了哪些
 // 『今天…』字串」，而不是程式結構。⚠️ 排序後比 —— 兩邊的分支順序本來就不同。
+//
+// ⚠️ 標籤裡那個數字會隨狀態數變 —— 2026-12-12 加 profit protection mode 的兩格
+//    時，上面那條與這一條都還寫著「五」。斷言的文字會把當下的產品狀態寫死
+//    （`preview-decision-chain.mjs` 的「階段 B 不閘門」是同一個教訓）。
 const cadenceCopy = (src) => [...src.matchAll(/'(今天[^']*)'/g)].map((m) => m[1]).sort();
-check('五句事實行逐字一致',
+check('七句事實行逐字一致',
   cadenceCopy(CADENCE_MIRROR), cadenceCopy(CADENCE_TS));
+// 🔴 死斷言防護：上面那條在兩邊**都空**的時候也會過（正則沒抓到東西 = 兩個空陣列）。
+checkTruthy(`事實行真的抓到了（實際 ${cadenceCopy(CADENCE_TS).length} 句）`,
+  cadenceCopy(CADENCE_TS).length === 7);
 
 // ═══════════════════════════════════════════════════
 // 第四組鏡射：Runner 帳本（方法論 §4 的「進場之後那一半」）
@@ -291,6 +298,111 @@ check('🔴 runner 那四顆晶片剛好覆蓋 RUNNER_OUTCOMES（不多不少、
 //    「對齊率」那一格退場過一次（方法論 §10 第 7 項），不得從鏡射這一側回來。
 checkTruthy('🔴 鏡射裡沒有長出任何「率／分數／連續天數」的聚合',
   !/alignmentRate|runnerRate|runnerScore|alignmentScore|runnerStreak/.test(RUNNER_MIRROR));
+
+// ═══════════════════════════════════════════════════
+// 刀 1（前閘）：到達時的那一波是什麼形狀
+//
+// 🔴 這一組漂移的後果跟 runner 帳本那一組同形：少一個值 → 那顆晶片點了寫進去
+//    一個 domain 不認得的字串（`readFlushShape` 會丟掉），於是**畫面上看起來
+//    記住了、讀端卻當它不存在**。多一個值 → 反過來。兩種都不報錯。
+// ⚠️ 順序也比 —— 那是枚舉，順序就是晶片在畫面上的順序。
+// ═══════════════════════════════════════════════════
+console.log('\n── 刀 1：到達時的那一波（鏡射常數）──');
+
+const FLUSH_TS = read('domain/src/contracts/flush-shape.ts');
+const FLUSH_MIRROR = read('apps/preview/decision-outcome.js');
+
+{
+  const ts = stringArrayConst(FLUSH_TS, 'FLUSH_SHAPES');
+  checkTruthy('FLUSH_SHAPES 在 domain 讀得到（讀不到的話下一條會拿兩個 null 互相比而全綠）',
+    Array.isArray(ts) && ts.length > 0, `ts=${JSON.stringify(ts)}`);
+  check('FLUSH_SHAPES 值與順序一致', stringArrayConst(FLUSH_MIRROR, 'FLUSH_SHAPES'), ts);
+  // 🔴 成對的那一半：常數一致**不代表畫面上答得出每一個值**。
+  check('🔴 兩顆晶片剛好覆蓋 FLUSH_SHAPES（不多不少、同順序）',
+    chipValues(FLUSH_MIRROR, 'FLUSH_SHAPE_CHIPS'), ts);
+}
+
+// 🔴 合規邊界同樣是機械性的：這一欄不得被聚合成任何數字，也不得長出 setup 評級。
+//    「A+／高品質／建議」是規劃 §2 明文點名的三個詞。
+checkTruthy('🔴 鏡射裡沒有長出任何 flush 的聚合或評級',
+  !/flushRate|flushScore|flushStreak|flushGrade|setupQuality|setupGrade/.test(FLUSH_MIRROR));
+
+// 🔴 問句只有**一份**。在畫面那一側再寫一份（抵達面板、詳情頁各一句）就會漂開，
+//    而兩句話長得差不多的時候沒有人看得出它們是兩個來源。
+// ⚠️ 比對之前先把註解剝掉：**註解引用那句話是文件，不是第二個來源**
+//    （抵達面板的 HTML 註解就逐字引了它）。要擋的是會**渲染出來**的複本。
+//    第一版沒剝，於是它紅在一段註解上 —— 那會教下一個人去刪文件來讓守門變綠。
+{
+  const q = stringConst(FLUSH_MIRROR, 'FLUSH_SHAPE_QUESTION');
+  checkTruthy(`前提：問句抓得到（${q}）`, typeof q === 'string' && q.length > 5);
+  const stripComments = (src) => src
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^[ \t]*\/\/.*$/gm, '');
+  const copies = ['apps/preview/decision-alert.html', 'apps/preview/decision-alert.js',
+    'apps/preview/v6/index.html']
+    .filter((f) => stripComments(read(f)).includes(q));
+  check('🔴 問句沒有被複製到畫面那一側（唯一來源是鏡射模組）', copies, []);
+}
+
+// ═══════════════════════════════════════════════════
+// 刀 1b：略過也記一筆 —— 軸外那一格
+//
+// 🔴 這一組的後果比常數漂移更安靜：`NON_DECISION_TAGS` 少一個值，略過就會
+//    悄悄被算成一次決策（進分母、進減法、被標成「離開時沒有判定」）。
+//    畫面上**沒有任何東西會變紅** —— 只有數字會變大一點。
+// ═══════════════════════════════════════════════════
+console.log('\n── 刀 1b：略過（軸外那一格）──');
+
+const DISMISS_TS = read('domain/src/contracts/alert-dismissal.ts');
+const DISMISS_MIRROR = read('apps/preview/decision-outcome.js');
+
+// ⚠️ 這兩邊的 denylist 寫的是**具名常數**（`[DISMISSED_AT_ARRIVAL]`），不是字面字串，
+//    所以 `stringArrayConst` 會回空陣列 —— 而空陣列跟空陣列比是**綠的**。
+//    第一版就是這樣過的；靠上面那條「讀得到」的前提才看見。要比值就得把名字解開。
+function resolvedTagArray(src, name) {
+  const m = src.match(new RegExp(`\\b${name}\\b[^=\\n]*=\\s*\\[`));
+  if (!m) return null;
+  // ⚠️ 不能從名字往後找第一個 `[` —— TS 那一側的型別標註 `: readonly string[]`
+  //    裡就有一對，於是它會切到一段空字串而安靜回 `[]`。從 `=` 之後才算。
+  const open = src.indexOf('[', m.index + m[0].lastIndexOf('='));
+  const close = src.indexOf(']', open);
+  return src.slice(open + 1, close).split(',')
+    .map((t) => t.trim()).filter(Boolean)
+    .map((t) => {
+      const lit = t.match(/^'([^']+)'$/);
+      return lit ? lit[1] : stringConst(src, t);
+    });
+}
+
+{
+  const ts = resolvedTagArray(DISMISS_TS, 'NON_DECISION_TAGS');
+  checkTruthy('NON_DECISION_TAGS 在 domain 讀得到並解得開（讀不到的話下一條會拿兩個空陣列互相比而全綠）',
+    Array.isArray(ts) && ts.length > 0 && ts.every((v) => typeof v === 'string'),
+    `ts=${JSON.stringify(ts)}`);
+  check('NON_DECISION_TAGS 值與順序一致', resolvedTagArray(DISMISS_MIRROR, 'NON_DECISION_TAGS'), ts);
+  const tag = stringConst(DISMISS_TS, 'DISMISSED_AT_ARRIVAL');
+  checkTruthy(`前提：tag 字串抓得到（${tag}）`, typeof tag === 'string' && tag.length > 5);
+  check('DISMISSED_AT_ARRIVAL 字串一致', stringConst(DISMISS_MIRROR, 'DISMISSED_AT_ARRIVAL'), tag);
+  // 🔴 成對的那一半：常數一致**不代表畫面認得它**。認不得就會掉進
+  //    `outcomeView` 的 null → v6 印「已記錄」的灰徽章，看起來像壞掉。
+  checkTruthy('🔴 OUTCOME_VIEW 有這個 tag 的一格（否則畫面上長成「已記錄」）',
+    new RegExp(`\\n\\s*${tag}:\\s*\\{`).test(DISMISS_MIRROR));
+  // 🔴 軸外只能是中性灰。給它 Clear／Strain 任何一個，就是在宣稱一件沒發生的事。
+  const axisLine = (DISMISS_MIRROR.match(new RegExp(`\\n\\s*${tag}:\\s*\\{[^}]*\\}`)) || [''])[0];
+  checkTruthy('🔴 軸外那一格吃 FILL_OFF_AXIS，不吃 Clear／Strain',
+    axisLine.includes('FILL_OFF_AXIS') && !/FILL_ALIGNED|FILL_OFF[^_]/.test(axisLine), axisLine.trim());
+  // 🔴 顏色一個人撐不住 —— 灰也是「認不得的 tag」的 fallback，所以形狀也要不同。
+  checkTruthy('🔴 軸外那一格是空心（形狀也要分，不只顏色）',
+    /hollow:\s*true/.test(axisLine), axisLine.trim());
+  // ⚠️ 成對的那一半：只有它是 true。別的格子跟著空心就等於沒有區分。
+  check('🔴 只有軸外那一格空心', (DISMISS_MIRROR.match(/hollow:\s*true/g) || []).length, 1);
+}
+
+// 🔴 它不得長出任何「略過率」。那會把「今天沒有我的場」做成一個要去改善的數字 ——
+//    而這整條規劃的前提正是：略過不是不紀律。
+checkTruthy('🔴 鏡射裡沒有長出任何略過的比率或連續紀錄',
+  !/dismissalRate|dismissRate|dismissedRate|skipRate|dismissStreak/.test(DISMISS_MIRROR));
 
 // ═══════════════════════════════════════════════════
 

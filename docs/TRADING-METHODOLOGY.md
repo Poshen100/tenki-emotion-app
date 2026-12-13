@@ -31,6 +31,13 @@ Founder 是 Mancini 系統的實戰交易者。**每次做 FBD（Failed Breakdow
 1. **不做預測（No Prediction）** — 不對價格未來路徑做任何假設；不基於「應該」發生什麼交易。
 2. **條件反應（Conditional Reaction）** — 所有交易必須基於「已發生的結構」，僅在條件觸發時執行。
 3. **價格優先（Price First）** — 價格行為 > 個人觀點；結構出現就必須執行，即使與主觀方向相反。
+4. 🔴 **交易的是瞬間，不是方向（founder 2026-12-12）** —
+   「Adam 不是在交易市場的方向，而是在交易**急跌之後，市場無法繼續下跌的那個瞬間**。」
+   這一句把整套系統的兩個必要條件講完了：**急跌**（§2.1 — 沒有它就沒有東西可交易）
+   ＋**「無法繼續下跌」的證據**（§3.1 的 acceptance／非接受協議）。
+   ⚠️ 對 TENKI 的意思：這兩半在產品裡**只有後半記得下來**
+   （抵達面板的三顆確認晶片，2026-12-11 接上），前半一個字都沒問 ——
+   規劃見 `docs/research/MANCINI-REVIEW-2026-12.md` §2。
 
 ## 2. 市場結構模型（Market Model）
 
@@ -111,6 +118,60 @@ founder 原文：
 子類型要等方法論給出定義（`domain/src/contracts/fbd-confirmation.ts` 因此刻意只有一個
 `acceptance` 值，`DECISION-INTELLIGENCE.md` §1：不要因為表格有洞就去把它填滿）。
 
+#### 危險區，以及兩個協定的位置關係（founder 2026-12-13 補充）
+
+founder 原文：
+
+> 重要低點上方 5 點，是 Failed Breakdown 最危險的區域，也是大部分虧損發生的地方。
+> 如果你打算在這個區域進場，就必須看到明確的 Acceptance（價格接受確認）。
+> 如果看不到明確訊號，或者價格走勢太過混亂、不確定，就乾脆等待
+> Non-Acceptance Protocol（非接受確認機制）。
+> 舉例，當價格重新收復重要低點 7323，向上超過 5 點，也就是 7323 + 5 = 7328，
+> 並且在 7328 或以上維持幾分鐘，Non-Acceptance Protocol 就會自動觸發。
+
+**這段把兩個確認從「二選一」改成「有位置的二選一」。** 同一個偏移點數（ES：5 點）
+同時是兩件事 —— 危險區的上緣，以及 NAP 的觸發線：
+
+```
+       重要低點 7323 ──────────────── 7328 ＝ 低點 + 偏移
+              │◄── 危險區（大部分虧損在這裡）──►│◄── NAP 成立的區域
+```
+
+| 價格在哪 | 可用的確認 | 為什麼 |
+|---|---|---|
+| 低點 ～ 低點＋偏移（**危險區內**）| **只有 Acceptance** | NAP 的觸發線就在這一區的上緣，區內它還沒成立 |
+| 低點＋偏移以上，並維持數分鐘 | NAP 成立（Acceptance 仍可用）| 這就是 NAP 的定義 |
+
+⚠️ 先前版本把 Acceptance 與 NAP 並列成**無差別的兩個選項**，那是不完整的：
+NAP 不是「另一種看法」，它是**等到走出危險區**這個動作本身。這也是為什麼
+看不到明確訊號、或走勢混亂時的答案是「等 NAP」—— 等於「不要在區內動手」。
+
+**NAP 典型適用的兩種情況**（founder 原文）：
+
+- **淺幅跌破**：跌破重要低點**不到 10 點**
+- **快速形成的 Failed Breakdown**：價格快速跌破後又迅速收復
+
+> 「不過，這套機制其實可以用在任何 Failed Breakdown 上。」
+
+⚠️ 這兩項跟 §2.2 的**高品質** FBD 判準（深度淺 < 10 點、失敗迅速）是同一組特徵，
+同一個 10 點在兩處出現。**但本文件不替他把兩張表合併** —— 他說的是「NAP 典型適用
+於這兩種情況」，沒有說「高品質 FBD 一律用 NAP」。那是推論，不是他的話。
+
+**🔴 他的預設是 NAP，不是 Acceptance**（founder 原文）：
+
+> 通常只要我沒有看到清楚、明顯、讓你一眼就能辨認出來的 Acceptance，
+> 我就會採用 Non-Acceptance Protocol。
+
+這條給了兩件事：`acceptance` 的門檻是**「一眼就能辨認」**（不是「我覺得有」），
+而三顆晶片的**先驗分布**是 NAP 常見、Acceptance 例外。
+⚠️ 先驗分布**不得**變成預選、推薦、排序暗示或任何一種「建議答案」——
+見下方紅線表的「不做」欄。它只決定我們看紀錄分布時什麼叫正常。
+
+⚠️ **關於上面那條「兩種 Acceptance 之一」**：這第二份 founder 文本同樣把 Acceptance
+當成**單一個東西**在講（「明確的 Acceptance」），沒有給出子類型。
+`fbd-confirmation.ts` 只有一個 `acceptance` 值因此現在有**兩份獨立文本**支持；
+但子類型的定義仍然沒出現，所以「不要自己猜著拆」照舊有效。
+
 #### 這一節對 TENKI 的意義（為什麼它不只是 domain 知識）
 
 把 §7 的時間軸攤開：
@@ -130,6 +191,7 @@ step 4  進場
 
 ⚠️ **低點到門檻之間是危險區**（founder 原話：「低點 +5 點是危險區」）：
 價格收復了，但協定還沒成立。急著買的人就在這一段買。
+完整的位置關係與他 2026-12-13 的原文見上方〈危險區，以及兩個協定的位置關係〉。
 
 #### 🔴 TENKI 在這道閘上做什麼、不做什麼
 
@@ -333,6 +395,45 @@ Step 1: 判斷 Mode → Step 2: 選擇策略 → Step 3: 等待結構 → Step 4
    守門：`scripts/preview-strip-color.mjs`（事實行上畫面／不得評價或指示／
    收摺關掉時贏停的快訊仍照常浮出）＋ `domain/src/__tests__` 的 day-cadence 斷言。
 
+   #### ✅ Profit protection mode（2026-12-12，founder 貼的最新 Adam 回顧）
+
+   §6.1 的「贏停規則」在程式裡曾是一個**進得去出不來**的狀態。方法論的原話不是
+   「停」，是一個**有鑰匙的閘**：「贏了就坐在 runner 上整天不動…除非 runner
+   **被掃出場**（below break-even）**且**出現一個事先計劃好的新 setup。」
+   🔴 於是：結構把 runner 打掉之後，快訊**照樣被收摺** —— 產品在他自己的規則
+   允許出手的那一刻把快訊藏起來。
+
+   鑰匙早就在紀錄上（`runnerOutcome`，runner 帳本 v1 就有的四個值），
+   只是 `resolveDayCadence()` 沒有讀它。**零個新欄位、零個新點擊。**
+
+   | `runnerOutcome` | 狀態 | 事實行 | 收摺 |
+   |---|---|---|---|
+   | `still_running` | `holding_runner` | 今天第 1 筆 · runner 還在跑 | 🔒 收 |
+   | `structure_failed` | `runner_stopped` | 今天第 1 筆 · runner 結構失效才出 | 🔓 **不收** |
+   | `cut_early` | `stop_after_win` | 今天第 1 筆 · 上一筆達到目標 | 🔒 收 |
+   | `no_runner` | `stop_after_win` | 同上 | 🔒 收 |
+   | **沒答** | `stop_after_win` | 同上（**逐字不變**） | 🔒 收 |
+
+   🔴 **`cut_early` 不解鎖是承重的那一行。** 規則說的是 runner *stops out*，
+   不是他自己砍掉的 —— 那是「綠轉紅」的入口，而他把「不從綠轉紅」寫成一件
+   他很嚴肅看待的事。既有欄位早就分得出這兩件事，只是沒人問過它。
+
+   🔴 **`cut_early` / `no_runner` / 沒答都留在 `stop_after_win`，理由在文案不在行為。**
+   三者的閘一樣（都鎖著），但 `holding_runner` 的事實行會宣稱「runner 還在跑」，
+   對這三種情況全都不成立。**一個狀態的事實行就是一個宣稱**，所以
+   `runner-ledger.ts` 的「沒答 ≠ 一個值」對文案同樣適用。
+   落空的那一邊一律是**鎖著**那一側 → 既有紀錄的行為與文案都零影響。
+
+   🔴 **`runner_stopped` 不是「可以再做一筆」。** 他的規則有**兩個** AND 條件，
+   第二個（事先計劃好的新 setup）是 `docs/research/PLAN-BINDING-2026-12.md` §2
+   還沒做的東西。所以這個狀態的全部效果就是**讓那則快訊照常浮出**，
+   任何地方的文案都不得把它講成許可（守門直接驗那一行不含「可以／再做／允許」）。
+
+   規劃全文：`docs/research/MANCINI-REVIEW-2026-12.md` §3。
+   守門：`domain/src/__tests__/day-cadence.test.ts`（含「每個狀態都要真的被產出來過」
+   的死斷言防護）＋ `scripts/preview-decision-chain.mjs`（四格分流 ＋ 收摺差異）
+   ＋ `scripts/preview-drift.mjs`（七個狀態與七句事實行逐字一致）。
+
 6. ✅ **結構守望取代決策計時器**（2026-08-04 完成）：原本 180s 固定計時 + Readiness 窗判紀律，
    與 §7 step 3「結構確認沒有時間表」相反，且 §2.2 把 **fast failure 列為最高品質 FBD** ——
    等於**對品質最好的 setup 罰得最重**。實機證據：11 秒判定進場被打成紀律 0%。
@@ -439,3 +540,148 @@ Step 1: 判斷 Mode → Step 2: 選擇策略 → Step 3: 等待結構 → Step 4
    價位，而那要他在交易中按 —— 「忙到來不及記」正是這整條規格存在的原因。
    先讓這兩個事實累積起來再說。
 6. ✅ **session 中同標的安靜更新**（2026-07-18 完成，源自 7553/7547 實戰）：active session 中同標的後續觸發 → 計時條下浮一行事實更新、不彈新面板；異標的維持 silent。`domain/src/policies/alert-policy.ts` 的 `session_quiet_update` 決策 + preview 鏡像。
+9. ✅ **到達時的那一波是什麼形狀 —— 前閘（2026-12-12，刀 1）**
+
+   §7 有七步，而這一刀補的是**第 0 步**：要不要出手。他自己的原文把條件寫得
+   不能更窄（founder 2026-12-12 貼的回顧）：
+
+   > I need to see a vertical "elevator down" sell. Then I long when price
+   > flushes a low/shelf of lows for a Failed Breakdown. That is it.
+   > I am only ever doing 1 of two things: 1) waiting for an elevator down
+   > sell. 2) riding my long runner.
+
+   🔴 **在這一刀之前，TENKI 在快訊到達的那一刻一個字都沒問。** 錨點、非接受門檻、
+   三顆確認晶片全在**判定**那一刻才出現 —— 也就是他已經決定要交易之後。
+   而那份回顧整篇講的是一個他**沒出手**的日子，理由不是確認沒來，是根本沒有急跌
+   （「volatility was lower… I was fine just waiting on the sidelines」）。
+   那是他方法論裡最常發生的一天，而產品對它完全失憶。
+
+   **形狀：一題兩顆，一根手指。** 擺在抵達面板的錨點行與情境晶片之間，
+   也就是「進入決策」那顆鍵**之前**（gate 0，不是事後回想）。
+
+   | 晶片 | 寫進紀錄 |
+   |---|---|
+   | 急跌下來的 | `flushShape: 'elevator_down'` |
+   | 不是急跌 | `flushShape: 'no_elevator'` |
+   | （沒點）| **整個欄位不存在** |
+
+   🔴 **它不擋「進入決策」。** 答「不是急跌」之後那顆鍵照樣按得下去、沒被做灰、
+   字也沒變。TENKI 記錄、不禁止 —— 擋下去就從「他的日誌」變成「執行許可」，
+   而 TENKI 連價格都沒在看。依據同 §10 第 6 項判定鍵那條既有紅線。
+
+   🔴 **兩顆不得上語意色，選中態完全相同。** 答「不是急跌」不是失敗狀態，
+   那是他自己的篩選在運作 —— 正是那份回顧最驕傲的一段。染色就是替他打分。
+   守門直接量兩顆的字色／底色／框色，並且擋住這個產品裡**已經有主人**的那幾個色
+   （綠=success、青=ACTIVE、燒橙=Strain、紅=error；`docs/VISUAL-DIRECTION.md` §3）。
+
+   🔴 **沒答 ≠ 一個值，而這一欄的預設值特別貴。** 補 `no_elevator` 等於讓紀錄說
+   「他說沒有急跌卻還是進場了」—— 他方法論裡最嚴重的那句指控，而他從來沒說過。
+   契約測試反向驗證過：加一個 `?? 'no_elevator'` 進去，Jest 紅 2 條。
+
+   🔴 **「不是急跌」＋一筆進場不是矛盾。** 它正是他的方法要防的那件事，
+   但它**完全說得通**：他做了，他說他做了。所以契約**刻意沒有** conflict 函式，
+   也沒有 `allows*`（這一題問在決策開始之前，每個判定出口都帶得了，連
+   `abandoned_no_judgment` 都帶得了）。兩者都有機械性的測試釘住 export 清單。
+
+   🔴 **判定列不得再加任何一題。** 那裡已經有錨點＋確認＋三個出口。北極星是
+   「判定與結果都填完」的決策數，每多一顆晶片就是一份摩擦 —— 這一題付得起的
+   唯一理由是它坐在一個他**今天完全沒有互動**的面板上（抵達面板只有一顆鍵）。
+
+   ⚠️ **刻意只有兩個值。** 回顧裡另外還有「顯著低點的三種定義」與「沖刷深淺」，
+   兩組都沒有值：他沒說哪一種會改變 go/no-go
+   （`docs/DECISION-INTELLIGENCE.md` §1「不要因為表格有洞就去把它填滿」）。
+
+   ✅ **另一半已經補上（2026-12-13，刀 1b，見下方第 10 項）。** 這一刀原本只蓋住
+   他按下「進入決策」的那些快訊：答了「不是急跌」然後按「略過」的話什麼都不會留下，
+   所以規劃書 §2 的「讓沒出手的那些天也留下紀錄」當時只實現了一半。那個缺口是
+   **我自己在寫規劃書時主張了一個沒查證的效益**才被抓到的（`docs/PLAYBOOK.md` §3）。
+
+   落點：`domain/src/contracts/flush-shape.ts`（語意正本）＋
+   `apps/preview/decision-outcome.js`（鏡射）＋抵達面板（`?v=alert55`）＋
+   交棒信物 → `sess` → 跨頁快照 → 紀錄 ＋ Session 詳情唯讀讀回那一列。
+   規劃全文：`docs/research/MANCINI-REVIEW-2026-12.md` §2。
+   守門：`domain/src/__tests__/flush-shape.test.ts`（9 條）＋
+   `scripts/preview-decision-chain.mjs`（擺位、兩顆同色、再點取消、不擋那顆鍵、
+   活過一次重載、沒答欄位不存在、答了走完整條鏈）＋
+   `scripts/preview-drift.mjs`（值與順序、晶片覆蓋、沒有聚合、問句只有一份）。
+
+10. ✅ **略過也記一筆 —— 軸外那一格（2026-12-13，刀 1b）**
+
+    承第 9 項的缺口。沒有急跌的那一天，他會做的事就是**按略過** —— 而那正是
+    他方法論裡最常發生、也最該被看見的一天。在這一刀之前，略過只進事件記錄，
+    決策 store 什麼都沒有，於是「我今天看了三則、都不是我的場」在畫面上跟
+    「我今天沒開過 App」長得一模一樣。
+
+    **兩個拍板（founder 2026-12-13）**：
+
+    | 問題 | 決定 |
+    |---|---|
+    | 什麼時候記 | **答了形狀那一題才記**。沒答的略過是「他沒看」，不是「他看過之後決定不出手」 |
+    | 清單怎麼呈現 | **混在同一條時間軸，用顏色區分**（不是分兩區、不是另開一頁）|
+
+    🔴 **略過不是紀律，也不是破紀律 —— 它不在那條軸上。** `isDisciplined()` 的兩個
+    答案是「做了判定」與「該判定卻沒判定」，而略過是第三件事。所以它有自己的
+    `outcomeTag`（`dismissed_at_arrival`）與自己的顏色，而**不是**紀律兩色裡的一個。
+
+    🔴 **顏色是中性灰，而形狀也要不同。** 灰已經被「認不得的 tag」當 fallback 用了
+    （v6 `outcomeDotV6` 的 `--n-400`），所以光靠顏色這個區分撐不住 ——
+    略過的點畫**空心環**，三個既有的點都是實心（`docs/VISUAL-DIRECTION.md` §3.8：
+    一個宣稱不能只靠顏色承載）。⚠️ 空心的點**不給光暈**：drop-shadow 會沿著環的
+    外緣再畫一圈，小半徑下看起來又變回實心，形狀這個區分就沒了。
+
+    🔴 **`tradeResult` 一律 null，而這就是節奏結構上看不見它的全部理由。**
+    `countsAsTrade(null)` 是 false ⇒ `resolveDayCadence()` 完全不需要改一個字。
+    略過不消耗贏停額度、不推進雙輸熔斷。這不是靠呼叫端小心，是靠那個欄位的值。
+    `domain/src/__tests__/alert-dismissal.test.ts` 有兩條直接呼叫 `resolveDayCadence`
+    把這個結構性保證釘住（只有略過的一天仍是 `fresh`／0；一勝加一筆略過仍是
+    `stop_after_win`／1）。
+
+    🔴 **`durationSec` 不寫。** 他沒跑過計時器，而 0 會被印成「0:00」——
+    那是把「沒發生」講成「用了 0 秒決策」。
+
+    🔴 **過濾一律在產生數字的那支函式裡面，不在呼叫端。** 呼叫端有十處，漏一處
+    不會報錯，只會讓那個數字悄悄變大一點。所以 `decisionRecords()` 被放進
+    `rateText` / `disciplineRate` / `countUpRate` / `schemaNote` /
+    `renderMomentumStrip` / `disciplineByBand` 的第一行。
+    ⚠️ 讀寫路徑（`saveOutcome` / `writeTradeResultById` / `acceptReturnTicket` /
+    `existingField` / `openSessionDetail`）**不過濾** —— 那些地方讀整份再寫回去，
+    在那裡過濾一次就等於靜靜刪掉資料。
+
+    🔴 **整條清單裡最危險的是減法。** v6 Session 頁的
+    `abandoned = count - entered - stoodDown` 在不過濾的 `count` 下，會把一筆略過
+    標成「離開時沒有判定」—— 一個他從來沒做過的指控。守門明文斷言那句話**不出現**。
+
+    🔴 **它不得長出任何「略過率」。** 那會把「今天沒有我的場」做成一個要去改善的
+    數字，而這整條規劃的前提正是略過不是不紀律。契約與鏡射都有機械性的守門
+    （`dismissalRate` / `skipRate` / `dismissStreak` 一律擋）。
+
+    **順手修掉的四處既有假話**（顯示略過之後才浮出來，但它們對「補記」與
+    「被上限收掉」的紀錄早就是假的）：
+
+    - `buildDetailInsight()` 原本只認得兩個 tag，其餘**全部**落到最後那句
+      「跟著流程完成」—— 包括 `abandoned_no_judgment`。打開一筆他根本沒做出判定的
+      紀錄，畫面會恭喜他跟著流程完成了。這正是 CLAUDE.md 點名的「讓好消息成為
+      fallthrough 分支」，而它一直在線上。
+    - Timeline event log 的用時還在走 `fmtDur(r.durationSec || 0)` —— 那是整個 repo
+      最後一處繞過 `fmtDurCell()` 的地方，而後者的 doc comment 早就寫著這條傷。
+    - `timed_out` 那句話同一種：被上限收掉的紀錄 `durationSec` 是 null，
+      會印成「完整走完 0:00」。
+    - `resolveDayCadence` 的 `fresh` 印「今天還沒有決策紀錄」，而它的判準是
+      `countsAsTrade` —— 兩筆判定不成立照樣讓 `tradesToday` 是 0，於是畫面在他剛
+      寫完兩筆紀錄之後告訴他今天什麼紀錄都沒有。改成「今天還沒有進場的紀錄」。
+      ⚠️ chain harness 有三處**原本把那句假話釘著**。
+
+    落點：`domain/src/contracts/alert-dismissal.ts`（語意正本）＋
+    `apps/preview/decision-outcome.js`（鏡射＋`decisionRecords()`＋軸外那一格顏色，
+    `?v=do22`）＋抵達面板的兩條離開路徑（`?v=alert56`）＋v6 Session／Timeline
+    混排＋CSV 補 `flushShape` 欄。規劃全文：
+    `docs/research/MANCINI-REVIEW-2026-12.md` §2.2（含污染清單逐項）。
+    守門：`domain/src/__tests__/alert-dismissal.test.ts`（12 條）＋
+    `domain/src/__tests__/day-cadence.test.ts`（`fresh` 那一句 4 條）＋
+    `scripts/preview-decision-chain.mjs`（逐一量畫面上每個數字、四顆點的實心/空心、
+    空心不發光、顏色不撞語意色、圖例第三格、以及真的按鈕走一遍寫入路徑）＋
+    `scripts/preview-drift.mjs`（值與順序、OUTCOME_VIEW 有那一格、吃
+    `FILL_OFF_AXIS`、只有那一格空心、沒有略過率）。
+
+    ⚠️ **仍然沒蓋到的**：他把面板留在那裡**不處理**（既不進決策也不略過，直接切走
+    App）那條路不產生任何紀錄。那是對的 —— 沒有任何訊號說他看完了。

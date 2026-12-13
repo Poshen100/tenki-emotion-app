@@ -614,22 +614,41 @@ await page.waitForTimeout(300);
   // 2026-09-21 顏色從 `var(--good)` 改成紀律色時它會紅，那是**預期的紅**。
   check('Timeline 的點有 outcome 顏色，不是 fallback 灰', dot.fill, 'var(--zone-clear)');
 
-  // 🔴 真正的不變量：**每一個 tag 的 fill 都要跟 isDisciplined 一致**。
-  // 上面那條只看得到「這一筆」，而壞法是「某一個 tag 被單獨挑了一個顏色」——
+  // 🔴 真正的不變量：**每一個 tag 的 fill 都由它在紀律那條軸上的位置推出來**，
+  // 沒有人被單獨挑色。壞法是「某一個 tag 被挑了一個自己的顏色」——
   // `judged_entered` 綠、`judged_stood_down` 青就是這樣來的（兩個都算紀律）。
+  //
+  // 🔴 2026-12-13（刀 1b）：這條規則從**兩色**變成**三色**，因為多了一類紀錄是
+  //    「不在那條軸上」—— 略過（他看過、答了形狀那一題、然後沒有進入決策）。
+  //    它既不是紀律也不是破紀律，所以給它軸上任何一色都是在宣稱一件沒發生的事。
+  //    ⚠️ 舊版這兩條會在這一刀上紅，那是**預期的紅**：規則本身換了，不是實作漂了。
+  //    （同 2026-09-21 顏色從 `--good` 換成紀律色時上面那條紅的性質。）
   const fillMap = await page.evaluate(() => {
-    const V = window.TENKI_OUTCOME.OUTCOME_VIEW;
+    const O = window.TENKI_OUTCOME;
+    const V = O.OUTCOME_VIEW;
     return Object.keys(V).map((tag) => ({
-      tag, fill: V[tag].fill, disciplined: window.TENKI_OUTCOME.isDisciplined(tag),
+      tag, fill: V[tag].fill, hollow: !!V[tag].hollow,
+      disciplined: O.isDisciplined(tag),
+      onAxis: O.countsAsDecision(tag),
     }));
   });
-  checkTruthy2(`掃得到全部 outcome（${fillMap.length} 個，0 個＝這條是死斷言）`, fillMap.length >= 6);
-  const wrong = fillMap.filter((x) => x.fill !== (x.disciplined ? 'var(--zone-clear)' : 'var(--zone-strain)'));
-  check('🔴 每個 outcome 的顏色都跟 isDisciplined() 一致（沒有人被單獨挑色）',
+  checkTruthy2(`掃得到全部 outcome（${fillMap.length} 個，0 個＝這條是死斷言）`, fillMap.length >= 7);
+  const expectFill = (x) => {
+    if (!x.onAxis) return 'var(--n-400)';
+    return x.disciplined ? 'var(--zone-clear)' : 'var(--zone-strain)';
+  };
+  const wrong = fillMap.filter((x) => x.fill !== expectFill(x));
+  check('🔴 每個 outcome 的顏色都由它在紀律軸上的位置推出來（沒有人被單獨挑色）',
     wrong.map((x) => `${x.tag}=${x.fill}`), []);
-  // 兩組必須真的分得開 —— 全部同色的話上面那條也會綠
-  check('🔴 而且兩組真的是不同的顏色（不是全部塗成同一個）',
-    new Set(fillMap.map((x) => x.fill)).size, 2);
+  // 三組必須真的分得開 —— 全部同色的話上面那條也會綠
+  check('🔴 而且三組真的是三個不同的顏色（軸上兩端 + 軸外）',
+    new Set(fillMap.map((x) => x.fill)).size, 3);
+  // 🔴 成對的一半：顏色一個人撐不住軸外這個宣稱（灰也是「認不得的 tag」的
+  //    fallback），所以軸外那一格要空心 —— 而且**只有它**空心。
+  check('🔴 軸外的那些是空心的',
+    fillMap.filter((x) => !x.onAxis && !x.hollow).map((x) => x.tag), []);
+  check('🔴 軸上的沒有一個是空心的（否則形狀這個區分就沒了）',
+    fillMap.filter((x) => x.onAxis && x.hollow).map((x) => x.tag), []);
   check('Timeline 那一列認得出流程與結果', dot.desc, 'Mancini FBD · 判定成立 · 已進場');
 
   // ══════════════════════════════════════════════════════════════════
@@ -1029,6 +1048,80 @@ for (const [label, rec, want] of [
   // 夾值會變成「他離開了剛好 30:00」的謊 —— 那正是這次拒絕的做法。
   if (rec.awayUnbounded) check('   而且不得夾一個上限值充數', /30:00/.test(got || ''), false);
   await rp.close();
+}
+
+// ══════════════════════════════════════════════════════════════
+// 🔴 過期的讀數不得穿 SECURED／ACTIVE 的顏色（2026-12-12 founder 實機截圖）
+//
+// 那一屏同時在說兩件相反的事：圓心寫「讀數已過期」、教練卡寫「描述的不一定
+// 是現在」，而環是全飽和的金→綠→青、「Clear」穿著帶位色 cyan。
+// `stale` 當時算出來了，卻只被用在三個地方（圓心那行字、CTA、信心膠囊）——
+// **顏色從來沒被問過**，而顏色在這個產品裡會宣稱事實
+// （CLAUDE.md：gold = SECURED、cyan = ACTIVE）。
+//
+// 🔴 這一段一定要有**新鮮的對照組**。只驗過期那一邊的話，哪天整個環被改壞
+//    （兩種狀態都灰）它照樣全綠 —— 那就是一條死斷言。
+// ══════════════════════════════════════════════════════════════
+console.log('\n── 🔴 過期讀數的顏色 ──');
+{
+  const BAND_CLEAR = 'rgb(0, 180, 216)';   // BAND_COLOR_V6.clear #00B4D8
+  const probe = async (ageMs) => {
+    const sp = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await sp.addInitScript((age) => {
+      localStorage.setItem('tenki.readiness.reading.v1', JSON.stringify({
+        band: 'clear', confidence: 'high', ts: Date.now() - age,
+        baselineDays: 1, baselineScans: 1,
+      }));
+    }, ageMs);
+    await sp.goto(`${base}/v3/`, { waitUntil: 'domcontentloaded' });
+    await sp.waitForTimeout(3600);   // splash AUTO_DISMISS_AT = 2400ms
+    const got = await sp.evaluate(() => {
+      const edge = document.querySelector('.tl-edge');
+      const score = document.getElementById('edgeScoreReveal');
+      const wrap = document.querySelector('.ring-outer-wrap');
+      const cs = (el) => el ? getComputedStyle(el) : null;
+      return {
+        staleClass: !!edge && edge.classList.contains('stale-reading'),
+        noReadingClass: !!edge && edge.classList.contains('no-reading'),
+        scoreText: score ? score.textContent.trim() : null,
+        scoreColor: score ? cs(score).color : null,
+        zoneText: (document.getElementById('edgeTraceZone') || {}).textContent || null,
+        ringOpacity: wrap ? Number(cs(wrap).opacity) : null,
+        ringFilter: wrap ? cs(wrap).filter : null,
+      };
+    });
+    await sp.close();
+    return got;
+  };
+
+  const fresh = await probe(60e3);          // 1 分鐘前 —— 新鮮
+  const stale = await probe(44 * 60e3);     // 44 分鐘前 —— 過了 15 分鐘門檻
+
+  // ── 前提：兩邊都真的量到東西，而且真的分成了兩種狀態 ──
+  checkTruthy2(`新鮮那一邊量得到環（opacity=${fresh.ringOpacity}）`, fresh.ringOpacity !== null);
+  check('🔴 新鮮的讀數不帶 stale-reading', fresh.staleClass, false);
+  check('🔴 過期的讀數帶 stale-reading', stale.staleClass, true);
+  // 過期 ≠ 沒有讀數 —— 兩件事分開講，class 名也不得混用。
+  check('🔴 過期不得被當成「沒有讀數」', stale.noReadingClass, false);
+
+  // ── 字留著（它是事實），顏色拿掉（它是現在式的宣稱）──
+  check('過期時「Clear」這個字仍然在（讀數是發生過的事實）', stale.scoreText, 'Clear');
+  check('圓心仍然說得出它過期了', (stale.zoneText || '').trim(), '讀數已過期');
+  check('🔴 新鮮時才穿帶位色（對照組，否則下面那條是死斷言）', fresh.scoreColor, BAND_CLEAR);
+  check(`🔴 過期時不得穿帶位色（實際 ${stale.scoreColor}）`, stale.scoreColor === BAND_CLEAR, false);
+  // 🔴 退回去的那個顏色也不得是語彙裡有主人的任何一個。
+  //    gold = SECURED、cyan = ACTIVE、綠 = success、燒橙 = Strain。
+  const OWNED = ['rgb(0, 180, 216)', 'rgb(194, 112, 61)', 'rgb(52, 199, 89)'];
+  check(`🔴 而且退回去的顏色沒有主人（實際 ${stale.scoreColor}）`,
+    OWNED.includes(stale.scoreColor), false);
+
+  // ── 環真的降下來了 ──
+  checkTruthy2(`🔴 過期時環降下來（新鮮 ${fresh.ringOpacity} → 過期 ${stale.ringOpacity}）`,
+    stale.ringOpacity !== null && fresh.ringOpacity !== null
+    && stale.ringOpacity < fresh.ringOpacity - 0.2);
+  checkTruthy2(`🔴 而且降的是彩度不只是透明度（實際 ${stale.ringFilter}）`,
+    /saturate/.test(stale.ringFilter || ''));
+  check('新鮮時環不降彩度（對照組）', /saturate\(0\.15\)/.test(fresh.ringFilter || ''), false);
 }
 
 console.log(`\n${fail === 0 ? '🟢' : '🔴'} pass=${pass} fail=${fail}`);

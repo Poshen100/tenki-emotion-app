@@ -156,6 +156,135 @@ checkTruthy('決策入口面板打開了',
     empty.h === 0 && empty.disp === 'none');
 }
 
+// ── 🔴 刀 1（前閘）：這一波是急跌下來的嗎（規劃 MANCINI-REVIEW-2026-12.md §2）──
+//
+// 他自己的原文把條件寫得不能更窄：「I am only ever doing 1 of two things:
+// 1) waiting for an elevator down sell. 2) riding my long runner.」
+// 這一段守三件事，而第三件最貴：
+//   · 它排在「進入決策」**之前**（gate 0，不是事後回想）
+//   · 兩顆**完全同色**（答「不是急跌」是他的篩選在運作，不是失敗狀態）
+//   · 它**不擋**那顆鍵（TENKI 記錄、不禁止）
+{
+  const f = await page.evaluate(() => {
+    const wrap = document.getElementById('entryFlush');
+    if (!wrap) return { missing: true };
+    const r = wrap.getBoundingClientRect();
+    const anchor = document.getElementById('entryAnchor').getBoundingClientRect();
+    const btn = document.getElementById('btnEngage').getBoundingClientRect();
+    const sheet = document.getElementById('entrySheet').getBoundingClientRect();
+    return {
+      q: document.getElementById('entryFlushQ').textContent,
+      h: +r.height.toFixed(1),
+      belowAnchor: +(r.top - anchor.bottom).toFixed(1),
+      aboveBtn: +(btn.top - r.bottom).toFixed(1),
+      insideSheet: r.top >= sheet.top - 0.5 && r.bottom <= sheet.bottom + 0.5,
+      chips: [...document.querySelectorAll('#entryFlushChips .result-chip')].map((c) => {
+        const cr = c.getBoundingClientRect();
+        const hit = document.elementFromPoint(cr.left + cr.width / 2, cr.top + cr.height / 2);
+        const cs = getComputedStyle(c);
+        const rg = document.createRange();
+        rg.selectNodeContents(c);
+        return {
+          t: c.textContent, v: c.getAttribute('data-flush-shape'),
+          picked: c.classList.contains('sel'),
+          pressed: c.getAttribute('aria-pressed'),
+          color: cs.color, bg: cs.backgroundColor, border: cs.borderTopColor,
+          self: c.contains(hit) || c === hit,
+          hit: hit ? (hit.id || hit.className || hit.tagName) : 'null',
+          lines: rg.getClientRects().length,
+        };
+      }),
+    };
+  });
+  checkTruthy('前提：抵達面板上有刀 1 那一題', f.missing !== true);
+  check('問的是他自己的詞（「急跌」，不是改寫的白話）', f.q, '這一波是急跌下來的嗎');
+  checkTruthy(`🔴 它真的有高度（${f.h}px）`, f.h > 0);
+  checkTruthy('🔴 整題在面板範圍內', f.insideSheet === true);
+  // 🔴 「在錨點之下、在那顆鍵之上」是這一刀擺位的全部重點。
+  checkTruthy(`🔴 排在錨點行之下（相距 ${f.belowAnchor}px）`, f.belowAnchor > 0);
+  checkTruthy(`🔴 排在「進入決策」之上（相距 ${f.aboveBtn}px）`, f.aboveBtn > 0);
+  // 🔴 成對的那一半：晶片清單漏一顆，那個值就永遠沒有人能選，而契約照樣認得它。
+  check('🔴 兩顆晶片剛好覆蓋 FLUSH_SHAPES（不多不少、同順序）', f.chips.map((c) => c.v),
+    await page.evaluate(() => window.TENKI_OUTCOME.FLUSH_SHAPES));
+  check('晶片上的字', f.chips.map((c) => c.t), ['急跌下來的', '不是急跌']);
+  check('🔴 一開始兩顆都沒選（沒答就是沒答，不預選一個）',
+    f.chips.map((c) => c.picked), [false, false]);
+  check('無障礙狀態跟著走', f.chips.map((c) => c.pressed), ['false', 'false']);
+  f.chips.forEach((c) => {
+    check(`晶片「${c.t}」沒被遮住（命中 ${c.hit}）`, c.self, true);
+    check(`晶片「${c.t}」只有 1 行`, c.lines, 1);
+  });
+  // 🔴 **兩顆完全同色。** 答「不是急跌」不是失敗狀態 —— 那是他自己的篩選在運作，
+  //    正是 2026-12-12 那份回顧最驕傲的一段。染色就是替他打分。
+  check('🔴 未選時兩顆的字色完全相同', f.chips[0].color, f.chips[1].color);
+  check('🔴 未選時兩顆的底色完全相同', f.chips[0].bg, f.chips[1].bg);
+  check('🔴 未選時兩顆的框色完全相同', f.chips[0].border, f.chips[1].border);
+  // 🔴 而且那個顏色不得是這個產品裡**已經有主人**的任何一個
+  //    （docs/VISUAL-DIRECTION.md §3：顏色也會宣稱事實）。
+  const OWNED = ['rgb(52, 199, 89)', 'rgb(0, 180, 216)', 'rgb(194, 112, 61)',
+    'rgb(255, 59, 48)', 'rgb(255, 69, 58)'];
+  f.chips.forEach((c) => {
+    checkTruthy(`🔴 晶片「${c.t}」的字色沒有穿語意色（${c.color}）`, !OWNED.includes(c.color));
+    checkTruthy(`🔴 晶片「${c.t}」的框色沒有穿語意色（${c.border}）`, !OWNED.includes(c.border));
+  });
+
+  // ── 選取 / 再按一下取消（誤觸必須收得回來，「沒答」必須回得去）──
+  const tapFlush = async (v) => {
+    await page.evaluate((val) => {
+      document.querySelector(`#entryFlushChips .result-chip[data-flush-shape="${val}"]`).click();
+    }, v);
+    await page.waitForTimeout(120);
+  };
+  const flushState = () => page.evaluate(() => ({
+    picked: [...document.querySelectorAll('#entryFlushChips .result-chip')]
+      .map((c) => c.classList.contains('sel')),
+    styles: [...document.querySelectorAll('#entryFlushChips .result-chip')].map((c) => {
+      const cs = getComputedStyle(c);
+      return { color: cs.color, bg: cs.backgroundColor };
+    }),
+    // 🔴 答案**不得**在這一刻就寫進任何 store —— 這一刻還沒有決策可以 patch。
+    store: localStorage.getItem('tenki.alert.outcomes.v1'),
+    handoff: localStorage.getItem('tenki.v6.handoff.v1'),
+  }));
+  const storeBefore = (await flushState()).store;
+  await tapFlush('no_elevator');
+  const picked = await flushState();
+  check('選「不是急跌」只亮那一顆', picked.picked, [false, true]);
+  check('🔴 這一刻不得寫進決策紀錄（還沒有決策可以 patch）', picked.store, storeBefore);
+  check('🔴 這一刻也不得寫交棒信物（信物是按下那顆鍵才發的）', picked.handoff, null);
+  await tapFlush('no_elevator');
+  check('🔴 再按一下取消（誤觸收得回來，而且「沒答」回得去）',
+    (await flushState()).picked, [false, false]);
+  // 🔴 選中態也不得分邊：兩顆各自選中的樣子要完全一樣。
+  await tapFlush('elevator_down');
+  const selA = (await flushState()).styles[0];
+  await tapFlush('elevator_down');
+  await tapFlush('no_elevator');
+  const selB = (await flushState()).styles[1];
+  check('🔴 兩顆的選中字色完全相同', selA.color, selB.color);
+  check('🔴 兩顆的選中底色完全相同', selA.bg, selB.bg);
+
+  // 🔴 **它不擋那顆鍵。** 答了「不是急跌」，「進入決策」照樣按得下去 ——
+  //    擋下去就從「他的日誌」變成「執行許可」，而 TENKI 連價格都沒在看。
+  const gate = await page.evaluate(() => {
+    const b = document.getElementById('btnEngage');
+    const r = b.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return {
+      disabled: b.disabled, text: b.textContent,
+      clickable: b.contains(hit) || b === hit,
+      hit: hit ? (hit.id || hit.className || hit.tagName) : 'null',
+      opacity: getComputedStyle(b).opacity,
+    };
+  });
+  check('🔴 答了「不是急跌」，「進入決策」仍然 enabled', gate.disabled, false);
+  check(`🔴 而且仍然點得到（命中 ${gate.hit}）`, gate.clickable, true);
+  check('🔴 也沒被做灰（視覺上的勸退跟禁止是同一件事）', gate.opacity, '1');
+  check('🔴 鍵上的字沒有被改成帶條件的講法', gate.text, '進入決策');
+}
+// ⚠️ 下面那一路走的就是「答了不是急跌、照樣進入決策」這條 ——
+//    規劃 §2 點名它是**完全說得通的回報**，不是矛盾。紀錄那一段會把它讀回來。
+
 await page.evaluate(() => document.getElementById('btnEngage').click());
 await page.waitForTimeout(700);
 // ⚠️ #tplList 的第一個 child 是 .tpl-head（表頭，沒有 listener）——
@@ -284,6 +413,7 @@ const post = await page.evaluate(() => ({
   origin: sess ? sess.originAlertId : null,
   anchor: sess ? sess.anchorPrice : null,
   alertAt: sess ? sess.alertAt : null,
+  flush: sess ? sess.flushShape : null,
   elapsed,
 }));
 check('計時器接著跑，不是回到 idle', post.running, true);
@@ -291,6 +421,9 @@ check('🔴 起跑時間一模一樣（牆鐘的唯一來源不能被重載換�
 checkTruthy(`🔴 時鐘沒有倒退（${preReload.elapsed} → ${post.elapsed}）`, post.elapsed > preReload.elapsed);
 check('🔴 標記活過重載（events 是快照的一部分）', post.marks, 1);
 check('守望語意跟著回來', post.watch, true);
+// 🔴 刀 1 那一題的答案也要活過重載。他是在**離開 App 去下單之前**答的，
+// 而這條動線的常態就是離開 —— 回來看到它不見了，就等於 TENKI 忘記他剛說過的話。
+check('🔴 刀 1 的答案活過重載（他是離開 App 之前答的）', post.flush, 'no_elevator');
 // 🔴 接回來之後，底座左欄講的必須是**這一次的界線**（守望上限），不是模板的倒數時長。
 // 這條沒有跟上面那條重複：`sess.watch` 對了，畫面還是可能印錯 ——
 // setState('running') 已經跑過 renderTmplChip()，而 sess.watch 是在那之後才接回來的
@@ -648,6 +781,9 @@ const absent = await page.evaluate(() => {
   const r = (JSON.parse(localStorage.getItem(KEY)) || []).slice(-1)[0] || {};
   const out = {
     hasKey: Object.prototype.hasOwnProperty.call(r, 'fbdConfirmation'),
+    // 刀 1 同一條紀律，而它的預設值更貴：補 'no_elevator' 等於讓紀錄說
+    // 「他說沒有急跌卻還是進場了」—— 他方法論裡最嚴重的那句指控。
+    hasFlushKey: Object.prototype.hasOwnProperty.call(r, 'flushShape'),
     // 守望但沒有錨點 → `null`（有這個概念、沒有這個數字），不是整個欄位不見。
     hasAnchorKey: Object.prototype.hasOwnProperty.call(r, 'anchorPrice'),
     anchor: r.anchorPrice,
@@ -656,6 +792,8 @@ const absent = await page.evaluate(() => {
   return out;
 });
 check('🔴 沒答 → 紀錄上沒有 fbdConfirmation 這一欄', absent.hasKey, false);
+check('🔴 沒答 → 紀錄上沒有 flushShape 這一欄（不是 null、更不是 no_elevator）',
+  absent.hasFlushKey, false);
 check('🔴 守望模式一定有 anchorPrice 這一欄（分得出「沒有錨點概念」）', absent.hasAnchorKey, true);
 check('🔴 守望但快訊沒帶價位 → null，不是整個欄位不見', absent.anchor, null);
 
@@ -712,6 +850,14 @@ check('🔴 而且這條路不問結果（區塊隱藏）',
 check('紀錄標上語意版本', rec.judgmentSchema, 'structure_watch_v1');
 // ── 進場前的確認（§7 step 3）──
 check('🔴 答了的確認真的寫進紀錄', rec.fbdConfirmation, 'not_yet_seen');
+// ── 刀 1：到達時的那一波是什麼形狀（規劃 §2）──
+// 🔴 這一條走完了整條鏈：抵達面板點的那一顆 → 交棒信物 → sess → 跨頁快照
+//    → 一次重載 → 判定 → 紀錄。中間漏任何一段，這裡就是 undefined。
+check('🔴 刀 1 的答案走完整條鏈進了紀錄', rec.flushShape, 'no_elevator');
+// 🔴 「不是急跌」＋這一筆**不得**被標成矛盾、也不得被扣紀律 ——
+//    規劃 §2 與契約末段的 docblock 都說它是完全說得通的回報。
+checkTruthy('🔴 flushShape 沒有讓這一筆長出任何評價欄位',
+  !Object.keys(rec).some((k) => /flushGrade|flushScore|setupQuality|flushAligned/.test(k)));
 // 🔴 以前錨點只活在跨頁標記裡，決策收掉就消失 —— 一筆寫著「還沒看到確認」
 //    的紀錄，事後沒人說得出那是哪一條價位。
 check('🔴 守望的那條價位進了紀錄（以前收掉就消失）', rec.anchorPrice, 6851);
@@ -1109,7 +1255,7 @@ console.log('\n── 日界節奏的事實行 ──');
   const FIXED_NOW = Date.UTC(2026, 0, 15, 17, 0, 0);
   // 情境表與 domain 的 jest 斷言同一組 —— 兩邊算出不同答案就是漂移。
   const CASES = [
-    ['沒有紀錄 → fresh', [], 'fresh', '今天還沒有決策紀錄'],
+    ['沒有紀錄 → fresh', [], 'fresh', '今天還沒有進場的紀錄'],
     ['一筆達到目標 → stop_after_win（贏停）',
       [[-2 * H, 'profit_taken']], 'stop_after_win', '今天第 1 筆 · 上一筆達到目標'],
     ['🔴 一筆未回填仍然算一筆（second_chance，不是 fresh）',
@@ -1120,9 +1266,24 @@ console.log('\n── 日界節奏的事實行 ──');
     ['🔴 未回填 + 停損 → day_complete，不宣稱驗證不了的雙輸',
       [[-3 * H, 'pending'], [-2 * H, 'stopped_out']], 'day_complete', '今天已完成 2 筆'],
     ['🔴 no_entry 不吃額度（收手是紀律，不是交易）',
-      [[-2 * H, 'no_entry'], [-1 * H, 'no_entry']], 'fresh', '今天還沒有決策紀錄'],
+      [[-2 * H, 'no_entry'], [-1 * H, 'no_entry']], 'fresh', '今天還沒有進場的紀錄'],
     ['🔴 契約前的紀錄（沒有這一欄）不猜、不計入',
-      [[-2 * H, undefined]], 'fresh', '今天還沒有決策紀錄'],
+      [[-2 * H, undefined]], 'fresh', '今天還沒有進場的紀錄'],
+    // ── profit protection mode：贏了那一天的三種狀態（founder 2026-12-12）──
+    // 🔴 第三欄是 `runnerOutcome`。上面那條「一筆達到目標 → stop_after_win」
+    //    不給第三欄，所以它同時是「**沒答**的行為逐字不變」那條迴歸守門。
+    ['🔴 runner 還在跑 → holding_runner（坐著不動，這就是 profit protection mode）',
+      [[-2 * H, 'profit_taken', 'still_running']],
+      'holding_runner', '今天第 1 筆 · runner 還在跑'],
+    ['🔴 結構失效才出 → runner_stopped（第二筆的條件之一成立）',
+      [[-2 * H, 'profit_taken', 'structure_failed']],
+      'runner_stopped', '今天第 1 筆 · runner 結構失效才出'],
+    ['🔴 結構還在就自己出了 → 仍然 stop_after_win（規則說的是 runner 被掃出場）',
+      [[-2 * H, 'profit_taken', 'cut_early']],
+      'stop_after_win', '今天第 1 筆 · 上一筆達到目標'],
+    ['🔴 沒留 runner → stop_after_win（沒有東西可以停損出場）',
+      [[-2 * H, 'profit_taken', 'no_runner']],
+      'stop_after_win', '今天第 1 筆 · 上一筆達到目標'],
   ];
 
   await page.goto(`${base}/decision-alert/`, { waitUntil: 'domcontentloaded' });
@@ -1130,9 +1291,12 @@ console.log('\n── 日界節奏的事實行 ──');
 
   for (const [name, recs, state, zh] of CASES) {
     const got = await page.evaluate(({ offsets, now }) => {
-      const records = offsets.map(([off, result]) => {
+      const records = offsets.map(([off, result, runnerOutcome]) => {
         const r = { ts: now + off };
         if (result !== undefined) r.tradeResult = result;
+        // ⚠️ 沒給就**整個欄位不存在** —— 「沒答」那一格要真的長得像沒答的紀錄，
+        //    不是一個值為 undefined 的欄位。
+        if (runnerOutcome !== undefined) r.runnerOutcome = runnerOutcome;
         return r;
       });
       const out = window.TENKI_OUTCOME.resolveDayCadence(records, now);
@@ -1386,11 +1550,16 @@ console.log('\n── 到了停手點就收摺 ──');
   // 同上：偏移用秒。這一段走的是真實 UI，產品內部自己讀 Date.now()，
   // 所以沒辦法像上面那樣釘死 now —— 只能把偏移縮到不可能跨 ET 日界。
   const H = 1000; // ＝ 1 秒
-  const rec = (offset, result) => ({
-    symbol: 'NVDA', templateId: 'MANCINI_FBD', outcomeTag: 'judged_entered',
-    judgmentSchema: 'structure_watch_v1', durationSec: 300,
-    ts: Date.now() + offset, source: 'alert', tradeResult: result,
-  });
+  const rec = (offset, result, runnerOutcome) => {
+    const r = {
+      symbol: 'NVDA', templateId: 'MANCINI_FBD', outcomeTag: 'judged_entered',
+      judgmentSchema: 'structure_watch_v1', durationSec: 300,
+      ts: Date.now() + offset, source: 'alert', tradeResult: result,
+    };
+    // ⚠️ 不給就不寫這一欄（見上）。① 那一格靠的就是這個行為。
+    if (runnerOutcome !== undefined) r.runnerOutcome = runnerOutcome;
+    return r;
+  };
 
   async function fireWith(store) {
     await page.goto(`${base}/decision-alert/`, { waitUntil: 'domcontentloaded' });
@@ -1441,6 +1610,33 @@ console.log('\n── 到了停手點就收摺 ──');
   // ④ 還有第二次機會 → 照常浮出
   const second = await fireWith([rec(-2 * H, 'pending')]);
   check('第二次機會仍然照常浮出', second.panelOpen, true);
+
+  // ⑥ runner 還在跑 → 仍然收摺（profit protection mode 就是坐著不動）
+  const holding = await fireWith([rec(-2 * H, 'profit_taken', 'still_running')]);
+  check('🔴 runner 還在跑 → 收摺', holding.panelOpen, false);
+  checkTruthy(`晶片說的是 runner 還在跑（實際：${JSON.stringify(holding.chips)}）`,
+    holding.chips.length === 1 && holding.chips[0].text.includes('runner 還在跑'));
+
+  // ⑦ 🔴 runner 被結構打掉 → **不**收摺。
+  //    這是這一刀唯一真的改變行為的地方：在這之前 `stop_after_win` 是死胡同，
+  //    結構把 runner 打掉之後快訊照樣被藏起來 —— 也就是在他自己的規則允許
+  //    出手的時候把快訊收摺。
+  const stopped = await fireWith([rec(-2 * H, 'profit_taken', 'structure_failed')]);
+  check('🔴 runner 結構失效才出 → 快訊照常浮出（收摺解除）', stopped.panelOpen, true);
+  check('🔴 收摺解除時不留收摺晶片', stopped.chips.length, 0);
+  // 🔴 解除收摺 ≠ 許可。他的規則有兩個 AND 條件，第二個（事先計劃好的新 setup）
+  //    還沒做，所以畫面上那一行只能陳述 runner 已出場這個事實。
+  const stoppedLine = await page.evaluate(() => {
+    const n = document.getElementById('entryCadence');
+    return n ? n.textContent : null;
+  });
+  check('🔴 事實行說的是 runner 出場那句事實', stoppedLine, '今天第 1 筆 · runner 結構失效才出');
+  check('🔴 而且不得把它講成許可',
+    ['可以', '再做', '還能', '允許', '建議', '解除'].filter((w) => (stoppedLine || '').includes(w)),
+    []);
+
+  // ⑧ 🔴 「沒答」的贏停逐字不變 —— 由 ① 覆蓋（`rec()` 不給第三欄就不寫這一欄）。
+  //    這一刀對既有紀錄必須是零影響，而 ① 正是既有紀錄的形狀。
 
   // ⑤ 關掉設定 → 回到收摺前的行為
   await page.goto(`${base}/decision-alert/`, { waitUntil: 'domcontentloaded' });
@@ -3089,6 +3285,334 @@ console.log('\n── 回來得太晚：上限那一問只問今天 ──');
   check('🔴 durationSec 是 null —— 48 小時不是他考慮的時間', oldCase.dur, null);
 }
 
+
+// ═══════════════════════════════════════════════
+// 🔴 教練卡不得在決策開始之後還指「進決策前」那道門
+//
+// 2026-12-12 founder 實機截圖：底座 00:07 正在守望，而教練卡還寫著
+// 「要**進決策前**建議重新掃一次」—— 那道門已經在他背後了。
+//
+// 🔴 兩件事要分開驗，因為它們會各自壞：
+//   1. **文案**：跨過 running 之後那個時間指涉不得還在。
+//   2. **重算**：改之前 `renderCoachLine()` 只掛在 `renderHeroReading()` 上，
+//      而那支不在 `setState()` 的路徑上 —— 所以就算文案改對了，
+//      沒有人去重算它的話畫面照樣是舊的那句。
+// 🔴 而且要**雙向**驗（running → 非 running 要換回來）。只驗單向的話，
+//    把兩種狀態都寫成同一句也會全綠。
+// ═══════════════════════════════════════════════
+console.log('\n── 教練卡的時間指涉 ──');
+{
+  const cp = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await cp.addInitScript(() => {
+    localStorage.setItem('tenki.readiness.reading.v1', JSON.stringify({
+      band: 'clear', confidence: 'high', ts: Date.now() - 44 * 60e3,   // 過了 15 分鐘門檻
+      baselineDays: 1, baselineScans: 1,
+    }));
+    localStorage.setItem('tenki.v6.decisionDiscipline.v1', '1');
+    localStorage.setItem('tenki.v6.lastTemplate.v1', 'MANCINI_FBD');
+  });
+  await cp.goto(`${base}/v3/`, { waitUntil: 'domcontentloaded' });
+  await cp.waitForTimeout(3600);
+
+  const read = () => cp.evaluate(() => ({
+    coach: (document.getElementById('coachText') || {}).textContent || '',
+    running: document.getElementById('fdcb').className.includes('state-running'),
+    ctaHidden: (document.getElementById('edgeScanCta') || {}).hidden,
+  }));
+
+  const before = await read();
+  check('前提：還沒開始決策（對照組的前提，不成立的話下面全是死斷言）', before.running, false);
+  checkTruthy(`🔴 還沒開始時照舊指得出那道門（實際：${before.coach}）`,
+    before.coach.includes('要進決策前'));
+
+  await cp.evaluate(() => { window.nextState(); window.nextState(); });  // idle → ready → running
+  await cp.waitForTimeout(1200);
+  const during = await read();
+  check('前提：決策真的跑起來了', during.running, true);
+  check(`🔴 決策開始之後不得再指「進決策前」（實際：${during.coach}）`,
+    during.coach.includes('要進決策前'), false);
+  checkTruthy('🔴 但事實那一半要留著（過期是真的，不能連它一起吞掉）',
+    during.coach.includes('描述的不一定是現在'));
+  // 🔴 拿掉的是時間指涉，不是那條路。動作住在環下面那顆 CTA ——
+  //    卡片講事實、CTA 講動作，是這個檔案既有的分工。
+  check('🔴 重新掃那條路沒有被關掉（CTA 仍在）', during.ctaHidden, false);
+
+  // ⚠️ 守望模式下 `nextState()` 在 running 只會開關判定列，**不會收束**
+  //    （結構守望的定義：收束一定要帶著一個判定）。所以離開 running 要走
+  //    真正的出口 —— 按「不成立 · 我不做」。用 nextState 收不掉是對的行為，
+  //    不是這條斷言的 bug。
+  await cp.evaluate(() => window.judgeWatch('stood_down'));
+  await cp.waitForTimeout(1500);
+  const after = await read();
+  check('前提：已經離開 running', after.running, false);
+  checkTruthy(`🔴 離開決策就換回來（雙向，否則兩種都寫同一句也會綠）（實際：${after.coach}）`,
+    after.coach.includes('要進決策前'));
+
+  await cp.close();
+}
+
+// ═══════════════════════════════════════════════
+// 刀 1b：略過也記一筆，而且不得污染任何數字
+//
+// 🔴 這一段的形狀跟別段不同：它**逐一量畫面上每一個數字**。理由是這一刀的
+//    失敗模式不會報錯、也不會變紅 —— 它只會讓某個數字悄悄變大一點。
+//    「分母有沒有過濾」在原始碼上看不出對錯，只能種一組已知的紀錄再去讀畫面。
+// 🔴 最危險的那一條是 `count - entered - stoodDown`：那個減法會把一筆略過
+//    標成「離開時沒有判定」—— 一個他從來沒做過的指控。所以這裡不只比數字，
+//    還明文斷言那句話**不出現**。
+// ═══════════════════════════════════════════════
+console.log('\n── 刀 1b：略過也記一筆（不污染）──');
+{
+  const T0 = Date.now() - 6 * 60 * 60 * 1000;
+  const SEED = [
+    // 一筆真的決策：判定成立、進場、結果已填
+    { ts: T0, symbol: 'ES1!', templateId: 'MANCINI_FBD', outcomeTag: 'judged_entered',
+      judgmentSchema: 'structure_watch_v1', durationSec: 95, marks: 2, events: [],
+      source: 'alert', tradeResult: 'profit_taken', enteredAt: T0 + 60000,
+      enteredAtSource: 'observed', runnerOutcome: 'still_running' },
+    // 一筆判定不成立
+    { ts: T0 + 1000, symbol: 'NVDA', templateId: 'MANCINI_FBD', outcomeTag: 'judged_stood_down',
+      judgmentSchema: 'structure_watch_v1', durationSec: 42, marks: 0, events: [],
+      source: 'alert', tradeResult: 'no_entry' },
+    // 兩筆略過（形狀就是 recordDismissal 寫出來的那個）
+    { ts: T0 + 2000, symbol: 'SPY', outcomeTag: 'dismissed_at_arrival',
+      judgmentSchema: 'structure_watch_v1', source: 'alert',
+      flushShape: 'no_elevator', originAlertId: 'a1', alertAt: T0 + 1500, tradeResult: null },
+    { ts: T0 + 3000, symbol: 'QQQ', outcomeTag: 'dismissed_at_arrival',
+      judgmentSchema: 'structure_watch_v1', source: 'alert',
+      flushShape: 'no_elevator', originAlertId: 'a2', alertAt: T0 + 2500, tradeResult: null },
+  ];
+
+  // ── Session 頁的每一個數字 ──────────────────────────────
+  await page.goto(`${base}/v3/#session`, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(600);
+  await page.evaluate((seed) => {
+    localStorage.setItem('tenki.alert.outcomes.v1', JSON.stringify(seed));
+  }, SEED);
+  // ⚠️ `#session` 這個 hash **不會**渲染 Session 頁 —— 實測第一版就是這樣：
+  //    畫面上留著上一段渲染過的內容（1 筆），而 store 裡躺著 4 筆，於是斷言
+  //    報的是「決策次數 1」，看起來像過濾過頭。走 App 自己的分頁 API 才會重畫。
+  await page.goto(`${base}/v3/`, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => window.goTab('session'));
+  await page.waitForTimeout(1500);
+
+  const sess = await page.evaluate(() => {
+    const t = (id) => (document.getElementById(id) || {}).textContent;
+    const rows = Array.from(document.querySelectorAll('#sessionList .session-item'));
+    const dismissRow = rows.find((r) => (r.textContent || '').includes('沒出手'));
+    return {
+      date: t('sessionDate'),
+      count: t('statCount'),
+      stoodDown: t('statStoodDown'),
+      filled: t('statResultFilled'),
+      insight: (document.getElementById('sessionInsightBody') || {}).textContent,
+      rows: rows.length,
+      emptyShown: (document.getElementById('sessionEmpty') || {}).className.includes('show'),
+      dismissBadge: dismissRow
+        ? (dismissRow.querySelector('.result') || {}).textContent : null,
+      dismissTitle: dismissRow
+        ? (dismissRow.querySelector('.info .nm') || {}).textContent : null,
+      dismissBadgeCls: dismissRow
+        ? (dismissRow.querySelector('.result') || {}).className : null,
+      // 🔴 用時那一格：略過沒有用時，不得印 0:00
+      dismissMeta: dismissRow
+        ? Array.from(dismissRow.querySelectorAll('.meta span')).map((n) => n.textContent)
+        : null,
+    };
+  });
+
+  // 🔴 「決策次數」只算決策 —— 4 筆紀錄裡只有 2 筆是決策。
+  check('🔴 標題只算決策（4 筆紀錄 → 2 次）', sess.date, '決策紀錄 · 2 次');
+  check('🔴 決策次數 = 2（不是 4）', sess.count, '2');
+  check('判定不成立 = 1', sess.stoodDown, '1');
+  check('結果已填 = 1/1（分母只有進場那些）', sess.filled, '1/1');
+  // 🔴 這一條是整段最重要的：減法不得把略過標成「離開時沒有判定」。
+  check('🔴 摘要裡沒有「離開時沒有判定」（2 - 1 - 1 = 0）',
+    sess.insight.includes('離開時沒有判定'), false);
+  checkTruthy(`前提：摘要說的是 2 次決策（實際：${sess.insight}）`,
+    sess.insight.includes('2 次決策'));
+  checkTruthy('🔴 略過自己一句，而且說得出是 2 則',
+    sess.insight.includes('另外看過 2 則快訊沒有出手'));
+  // ── 看得見那一半 ──
+  check('🔴 四筆都在清單上（混排，不是只顯示決策）', sess.rows, 4);
+  check('清單有東西時不出現空狀態', sess.emptyShown, false);
+  check('略過那一列的徽章是「沒出手」', sess.dismissBadge, '沒出手');
+  // 🔴 略過沒有 templateId，於是 `outcomeMeta` 的 name fallback 成 symbol，
+  //    而列名是「symbol · name」—— 兩格同一個字，印出「QQQ · QQQ」。
+  //    跟註解裡那個「Health Stress · Health Stress」同一家族，從另一邊進來的。
+  check('🔴 列名不得把標的印兩次', sess.dismissTitle, 'QQQ');
+  checkTruthy(`🔴 徽章走軸外那個 class（實際：${sess.dismissBadgeCls}）`,
+    (sess.dismissBadgeCls || '').includes('noted'));
+  // 🔴 `fmtDur(x || 0)` 會印 0:00。那是把「沒發生」講成「用了 0 秒決策」。
+  check('🔴 略過那一列的用時是「—」，不是 0:00',
+    (sess.dismissMeta || []).includes('0:00'), false);
+  checkTruthy(`🔴 而且它真的印了「—」（實際：${JSON.stringify(sess.dismissMeta)}）`,
+    (sess.dismissMeta || []).includes('—'));
+
+  // ── Timeline 的每一個數字與每一顆點 ──────────────────────
+  await page.evaluate(() => window.goTab('timeline'));
+  await page.waitForTimeout(1500);
+  const tl = await page.evaluate(() => {
+    const circles = Array.from(document.querySelectorAll('#tlStripContent circle'));
+    const rows = Array.from(document.querySelectorAll('#tlEventLog .tl-event'));
+    const dismissRows = rows.filter((r) => (r.textContent || '').includes('沒有進入決策'));
+    const paint = (c) => ({
+      fill: c.getAttribute('fill'),
+      stroke: c.getAttribute('stroke'),
+      // 空心的點不得再掛光暈 —— 小半徑下環的外緣光會把它糊回實心。
+      glow: (c.getAttribute('style') || '').includes('drop-shadow'),
+    });
+    return {
+      meta: (document.getElementById('tlStripMeta') || {}).textContent,
+      circles: circles.length,
+      hollow: circles.filter((c) => c.getAttribute('fill') === 'none').map(paint),
+      solid: circles.filter((c) => c.getAttribute('fill') !== 'none').map(paint),
+      rows: rows.length,
+      dismissDotCls: dismissRows.length
+        ? (dismissRows[0].querySelector('.dot') || {}).className : null,
+      dismissEdge: dismissRows.length
+        ? (dismissRows[0].querySelector('.tl-evt-dur') || {}).textContent : null,
+      dismissDotPaint: dismissRows.length ? (() => {
+        const d = dismissRows[0].querySelector('.dot');
+        const cs = getComputedStyle(d);
+        return { bg: cs.backgroundColor, borderW: cs.borderTopWidth, borderC: cs.borderTopColor };
+      })() : null,
+      legend: Array.from(document.querySelectorAll('.tl-strip-legend span'))
+        .map((n) => n.textContent.trim()),
+      // 🔴 每一列的版面。`.desc` 被擠窄是這個 card 的既有病：那一格的 class
+      //    跟 Today 的大環同名（`.tl-edge`，300px + 光暈 + 旋轉掃光），
+      //    於是整列被撐成 281px 高、文字一行一個字。量**高度與 desc 寬**才看得到。
+      rowBox: rows.map((r) => {
+        const d = r.querySelector('.desc');
+        return {
+          h: +r.getBoundingClientRect().height.toFixed(1),
+          descW: d ? +d.getBoundingClientRect().width.toFixed(1) : 0,
+        };
+      }),
+    };
+  });
+
+  checkTruthy(`前提：strip meta 讀得到（實際：${tl.meta}）`, !!tl.meta);
+  checkTruthy('🔴 「N 筆」描述的是點數（4 顆點 → 4 筆）', tl.meta.includes('4 筆'));
+  checkTruthy('🔴 略過單獨講（2 則沒出手）', tl.meta.includes('2 則沒出手'));
+  // 🔴 兩筆決策都做出了判定 → 「未判定」一個都沒有，那一段就不該出現。
+  //    不過濾的話那兩筆略過會從這裡冒出來。
+  check('🔴 meta 不出現「未判定」（兩筆決策都判定了）',
+    tl.meta.includes('未判定'), false);
+  check('strip 上四顆點都在', tl.circles, 4);
+  check('🔴 其中兩顆是空心（略過）', tl.hollow.length, 2);
+  check('🔴 另外兩顆是實心（決策）', tl.solid.length, 2);
+  check('🔴 空心的點沒有光暈（否則環外緣會糊回實心）',
+    tl.hollow.filter((h) => h.glow).length, 0);
+  checkTruthy('實心的點照舊有光暈（雙向，否則兩種都不發光也會綠）',
+    tl.solid.every((x) => x.glow));
+  check('event log 四列都在', tl.rows, 4);
+  checkTruthy(`🔴 略過那一列的點走軸外 class（實際：${tl.dismissDotCls}）`,
+    (tl.dismissDotCls || '').includes('noted'));
+  check('🔴 event log 的用時也不印 0:00', tl.dismissEdge, '—');
+  // 🔴 顏色＋形狀兩個都要。灰已經是「認不得的 tag」的 fallback。
+  checkTruthy(`🔴 略過那顆點是空心環（背景透明 · 實際 ${JSON.stringify(tl.dismissDotPaint)}）`,
+    tl.dismissDotPaint && /rgba\(0, 0, 0, 0\)|transparent/.test(tl.dismissDotPaint.bg)
+      && parseFloat(tl.dismissDotPaint.borderW) > 0);
+  // 🔴 顏色不得撞任何已經有主人的語意色（CLAUDE.md 的那張表）。
+  const OWNED_1B = ['rgb(52, 199, 89)', 'rgb(0, 180, 216)', 'rgb(194, 112, 61)',
+    'rgb(255, 59, 48)', 'rgb(255, 69, 58)'];
+  check('🔴 空心環的顏色不是任何語意色',
+    OWNED_1B.filter((c) => (tl.dismissDotPaint || {}).borderC === c), []);
+  checkTruthy('🔴 圖例補了第三格（否則畫面上多一種點而沒人解釋它）',
+    tl.legend.some((t) => t.includes('沒出手')));
+  // 🔴 看得見那一半：文字對了不代表版面沒壞。這兩條量的是**每一列的形狀** ——
+  //    一列事件是一行字，不是一個 281px 高、把 desc 擠成 28px 的方塊。
+  check('🔴 每一列都是一行高（沒有被任何東西撐開）',
+    tl.rowBox.filter((b) => b.h > 60).map((b) => b.h), []);
+  check('🔴 desc 欄拿得到該有的寬度（擠窄就會一行一個字）',
+    tl.rowBox.filter((b) => b.descW < 120).map((b) => b.descW), []);
+
+  // ── 紀律完成率的分母 ──────────────────────────────────
+  //
+  // 🔴 2 筆決策都算紀律 ⇒ 100%（2/2）。不過濾就是 50%（2/4），而**兩個都是
+  //    看起來很合理的數字** —— 這正是為什麼要種一組已知紀錄再去讀畫面。
+  await page.goto(`${base}/decision-alert/`, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2500);
+  const rate = await page.evaluate(() => {
+    const el = document.getElementById('entryDiscipline');
+    return el ? el.textContent : null;
+  });
+  checkTruthy(`前提：泛統計那一行讀得到（實際：${rate}）`, !!rate);
+  checkTruthy(`🔴 紀律完成率是 100%（2/2），不是 50%（2/4）（實際：${rate}）`,
+    rate.includes('100%') && rate.includes('2/2'));
+
+  // ── 真的走一遍寫入路徑 ────────────────────────────────
+  //
+  // 🔴 上面全部是**種**出來的。種得出來不代表 App 寫得出來 —— 這一段按真的鈕。
+  await page.evaluate(() => localStorage.setItem('tenki.alert.outcomes.v1', '[]'));
+  await page.goto(`${base}/decision-alert/`, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2500);
+
+  // (a) 沒答那一題就略過 → 一筆都不寫
+  await page.evaluate(() => document.getElementById('btnSingle').click());
+  await page.waitForTimeout(900);
+  checkTruthy('前提：第一輪面板真的浮出來了（不成立的話下一條是死斷言）',
+    await page.evaluate(() => document.getElementById('entrySheet').className.includes('show')));
+  await page.evaluate(() => document.getElementById('btnDismiss').click());
+  await page.waitForTimeout(500);
+  const afterSilent = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('tenki.alert.outcomes.v1') || '[]'));
+  check('🔴 沒答那一題就略過 → 不寫（替他說話是更糟的那一邊）', afterSilent.length, 0);
+
+  // (b) 答了再略過 → 寫一筆，而且帶著那個答案
+  //
+  // ⚠️ **必須重載**。同標的冷卻會把第二則 ES1! 抑制掉（事件記錄寫「冷卻抑制」），
+  //    面板根本不浮出，於是 btnDismiss 點在一個沒有 pendingAlert 的頁面上 ——
+  //    斷言報「答了也沒寫」，而真正的原因在上一輪。冷卻是 in-memory 的，重載即清。
+  await page.goto(`${base}/decision-alert/`, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2500);
+  await page.evaluate(() => document.getElementById('btnSingle').click());
+  await page.waitForTimeout(900);
+  checkTruthy('前提：第二輪面板也浮出來了（冷卻沒有把它吃掉）',
+    await page.evaluate(() => document.getElementById('entrySheet').className.includes('show')));
+  await page.evaluate(() => {
+    const chips = document.querySelectorAll('#entryFlushChips button');
+    if (chips[1]) chips[1].click();   // 「不是急跌」
+  });
+  await page.waitForTimeout(250);
+  // ⚠️ `aria-pressed` 要**重新查**，不能拿點擊前那個節點 —— handler 會整組重畫，
+  //    手上那顆已經不在文件裡了。第一版同步讀它，拿到 "false" 而紀錄其實寫對了：
+  //    一條假紅，而它指的方向（「晶片沒被選起來」）是錯的。
+  const picked = await page.evaluate(() => {
+    const chips = document.querySelectorAll('#entryFlushChips button');
+    return chips[1] ? chips[1].getAttribute('aria-pressed') : null;
+  });
+  check('前提：那顆晶片真的被選起來了', picked, 'true');
+  await page.evaluate(() => document.getElementById('btnDismiss').click());
+  await page.waitForTimeout(500);
+  const afterAnswered = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('tenki.alert.outcomes.v1') || '[]'));
+  check('🔴 答了再略過 → 寫一筆', afterAnswered.length, 1);
+  if (afterAnswered.length === 1) {
+    const r = afterAnswered[0];
+    check('tag 是軸外那一個', r.outcomeTag, 'dismissed_at_arrival');
+    check('🔴 帶著他答的那個形狀', r.flushShape, 'no_elevator');
+    // 🔴 這一欄是節奏結構性看不見它的全部理由。
+    check('🔴 tradeResult 是 null（節奏看不到這一筆）', r.tradeResult, null);
+    // 🔴 0 會被印成 0:00 ——「用了 0 秒決策」。
+    check('🔴 沒有寫 durationSec（他沒跑過計時器）', r.durationSec, undefined);
+    checkTruthy('有時間戳（清單要排序）', typeof r.ts === 'number' && r.ts > 0);
+  }
+
+  // (c) 同一則快訊不會記兩筆（答案記完就清掉）
+  const cadenceAfter = await page.evaluate(() => {
+    const line = document.getElementById('entryCadence');
+    return line ? line.textContent : null;
+  });
+  // 🔴 節奏那一行**唯讀**，而這一刀之後它仍然不得宣稱今天沒有紀錄 ——
+  //    store 裡現在躺著一筆（略過），而那一行量的是進場。
+  checkTruthy(`🔴 節奏行不得說「沒有決策紀錄」（實際：${cadenceAfter}）`,
+    cadenceAfter === null || !cadenceAfter.includes('決策紀錄'));
+
+  await page.evaluate(() => localStorage.setItem('tenki.alert.outcomes.v1', '[]'));
+}
 
 check('整條鏈走完沒有任何 page error', pageErrors, []);
 

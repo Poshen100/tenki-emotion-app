@@ -69,6 +69,71 @@
       || LEGACY_DISCIPLINED_TAGS.indexOf(tag) !== -1;
   }
 
+  // ═══════════════════════════════════════════════
+  // 略過 —— 看過快訊但沒有進入決策
+  //
+  // 它**不在紀律這條軸上**。`isDisciplined()` 的兩個答案是「做了判定」與
+  // 「該判定卻沒判定」，而略過是第三件事：他看了、答了形狀那一題、
+  // 然後決定今天不走這一趟。那不是紀律，也不是破紀律。
+  //
+  // 鏡射 `domain/src/contracts/alert-dismissal.ts`（語意的來源）。
+  // ═══════════════════════════════════════════════
+
+  /** 「看過、答了那一題、沒有進入決策」的 outcomeTag。 */
+  var DISMISSED_AT_ARRIVAL = 'dismissed_at_arrival';
+
+  /**
+   * 不算一次決策的 tag。
+   *
+   * 🔴 **denylist，不是 allowlist。** 反過來寫（只認得兩個 `judged_*`）會
+   * 把既有紀錄與 v6 的舊語意 tag 一起靜靜丟掉 —— 那是資料損失，不是過濾。
+   */
+  var NON_DECISION_TAGS = [DISMISSED_AT_ARRIVAL];
+
+  /**
+   * 這一筆是略過嗎。
+   *
+   * @param {string} tag - 紀錄裡的 `outcomeTag`。
+   * @returns {boolean}
+   */
+  function isDismissal(tag) {
+    return tag === DISMISSED_AT_ARRIVAL;
+  }
+
+  /**
+   * 這一筆算不算一次決策。
+   *
+   * @param {string} tag - 紀錄裡的 `outcomeTag`。
+   * @returns {boolean}
+   */
+  function countsAsDecision(tag) {
+    return NON_DECISION_TAGS.indexOf(tag) === -1;
+  }
+
+  /**
+   * 只留下算一次決策的那些紀錄。
+   *
+   * 🔴 **畫面上每一個「N 次」與每一個比率的分母都要走這一支。** 略過要被
+   * 看見（混在同一條時間軸、中性色、空心點），但它不得進任何分子或分母。
+   * 最危險的不是比率，是**減法**：`count - entered - stoodDown` 會把一筆
+   * 略過算成「離開時沒有判定」—— 一個他從來沒做過的指控。
+   *
+   * ⚠️ **不要用在讀寫路徑上**（`saveOutcome` / `writeTradeResultById` /
+   * `acceptReturnTicket` / `existingField` / `openSessionDetail`）—— 那些
+   * 地方讀整份 store 再寫回去，在那裡過濾一次就等於靜靜刪掉資料。
+   *
+   * @param {Array<Object>} list - 整份 store。
+   * @returns {Array<Object>} 算決策的那些（順序不變）。
+   */
+  function decisionRecords(list) {
+    if (!list || !list.length) return [];
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && countsAsDecision(list[i].outcomeTag)) out.push(list[i]);
+    }
+    return out;
+  }
+
   /**
    * judgment → outcomeTag。
    *
@@ -221,7 +286,8 @@
   var DAILY_TRADE_BUDGET = 2;
 
   var DAY_CADENCE_STATES = [
-    'fresh', 'second_chance', 'stop_after_win', 'circuit_break', 'day_complete',
+    'fresh', 'second_chance', 'stop_after_win', 'holding_runner', 'runner_stopped',
+    'circuit_break', 'day_complete',
   ];
 
   /**
@@ -251,9 +317,38 @@
     }).format(new Date(nowMs));
   }
 
+  /**
+   * 贏了的第一筆落在哪一種贏停（profit protection mode，founder 2026-12-12）。
+   *
+   * 🔴 只有「說出 runner 在哪裡」的那兩個回答有自己的狀態。`cut_early`、
+   *    `no_runner` 與**沒答**全部留在 `stop_after_win` —— 那句事實行對 runner
+   *    什麼都不宣稱。把它們映到 `holding_runner` 會讓畫面對一個他自己砍掉的、
+   *    根本沒留的、或從沒回答過的 runner 說「還在跑」。
+   *    「沒答 ≠ 一個值」對**文案**同樣適用：一個狀態的事實行就是一個宣稱。
+   *
+   * 🔴 落空的那一邊刻意是**鎖著**的。`runner_stopped` 是唯一會解除快訊收摺的
+   *    狀態，所以凡是推不出來的，行為逐字維持今天的樣子。
+   *
+   * ⚠️ `cut_early` 仍然鎖著是承重的那一行：規則說的是 runner **被掃出場**，
+   *    不是他自己砍掉的。那個差別就是「綠轉紅」的入口。
+   *
+   * @param {string|undefined} runnerOutcome
+   * @returns {string}
+   */
+  function resolveWinState(runnerOutcome) {
+    if (runnerOutcome === 'still_running') return 'holding_runner';
+    if (runnerOutcome === 'structure_failed') return 'runner_stopped';
+    return 'stop_after_win';
+  }
+
   function cadenceContext(state, tradesToday) {
-    if (state === 'fresh') return '今天還沒有決策紀錄';
+    // 🔴 原本是「今天還沒有決策紀錄」—— 今天有不進場的紀錄時那是假的
+    //    （兩筆判定不成立照樣 tradesToday = 0）。這個狀態唯一知道的是
+    //    「今天沒有任何紀錄說他進場了」。理由全文在 day-cadence.ts。
+    if (state === 'fresh') return '今天還沒有進場的紀錄';
     if (state === 'stop_after_win') return '今天第 1 筆 · 上一筆達到目標';
+    if (state === 'holding_runner') return '今天第 1 筆 · runner 還在跑';
+    if (state === 'runner_stopped') return '今天第 1 筆 · runner 結構失效才出';
     if (state === 'second_chance') return '今天第 1 筆 · 已收束';
     if (state === 'circuit_break') return '今天 2 筆 · 兩筆都觸及保護價';
     return '今天已完成 ' + String(tradesToday) + ' 筆';
@@ -261,7 +356,7 @@
 
   /**
    * 今天走到哪裡了。
-   * @param {Array<{ts:number, tradeResult:string|null}>} records
+   * @param {Array<{ts:number, tradeResult:string|null, runnerOutcome:(string|undefined)}>} records
    * @param {number} nowMs
    * @returns {{tradesToday:number, state:string, contextZh:string}}
    */
@@ -275,7 +370,9 @@
     var state;
     if (tradesToday === 0) state = 'fresh';
     else if (tradesToday === 1) {
-      state = isWin(todays[0].tradeResult) ? 'stop_after_win' : 'second_chance';
+      state = isWin(todays[0].tradeResult)
+        ? resolveWinState(todays[0].runnerOutcome)
+        : 'second_chance';
     } else if (isLoss(todays[0].tradeResult) && isLoss(todays[1].tradeResult)) {
       state = 'circuit_break';
     } else {
@@ -345,7 +442,9 @@
    * `cls` 對應 v6 既有的 badge 樣式（win / breakeven / loss），
    * `dot` 對應 Timeline 的點類別，`fill` 是點的顏色。
    */
-  // 🔴 `fill` 一律由 `isDisciplined()` 推出來，**不是每個 tag 各挑一個顏色**。
+  // 🔴 `fill` 吃的是**這筆紀錄在不在紀律那條軸上**，不是每個 tag 各挑一個顏色。
+  // 軸上兩端各一色（判定了／該判定卻沒判定），**軸外一色**（略過 —— 他看過、
+  // 答了形狀那一題、然後沒有進入決策）。三色就是這條軸的全部形狀。
   // 上面那條規則（「畫面上任何跟紀律有關的數字、顏色、文案都要走這一支」）
   // 原本沒有掃到這裡：Timeline 的點與 strip 各自寫死三個色，於是
   //   · `judged_entered` 綠、`judged_stood_down` 青 —— **兩個都算紀律，卻不同色**
@@ -362,18 +461,26 @@
   // 而這裡正是「一顆沒有字的彩色圓點」。
   var FILL_ALIGNED = 'var(--zone-clear)';
   var FILL_OFF = 'var(--zone-strain)';
+  // 🔴 軸外只能是**中性灰** —— 略過沒有好壞，給它任何語意色都是在宣稱一件
+  //    沒發生的事。⚠️ 但灰已經被「認不得的 tag」當 fallback 用了
+  //    （v6 `outcomeDotV6` 的 `--n-400`），所以**形狀也要不同**：略過畫
+  //    空心環，三個既有的點都是實心（`docs/VISUAL-DIRECTION.md` §3.8：
+  //    一個宣稱不能只靠顏色承載）。
+  var FILL_OFF_AXIS = 'var(--n-400)';
   var OUTCOME_VIEW = {
     // 新語意（structure_watch_v1）
-    judged_entered: { text: '判定成立 · 已進場', badge: '判定成立', cls: 'win', dot: 'entry', fill: FILL_ALIGNED },
-    judged_stood_down: { text: '判定不成立 · 未進場', badge: '判定不成立', cls: 'win', dot: 'exit', fill: FILL_ALIGNED },
-    abandoned_no_judgment: { text: '沒有做出判定', badge: '未判定', cls: 'loss', dot: 'cancel', fill: FILL_OFF },
+    judged_entered: { text: '判定成立 · 已進場', badge: '判定成立', cls: 'win', dot: 'entry', fill: FILL_ALIGNED, hollow: false },
+    judged_stood_down: { text: '判定不成立 · 未進場', badge: '判定不成立', cls: 'win', dot: 'exit', fill: FILL_ALIGNED, hollow: false },
+    abandoned_no_judgment: { text: '沒有做出判定', badge: '未判定', cls: 'loss', dot: 'cancel', fill: FILL_OFF, hollow: false },
+    // 軸外（看過但沒有進入決策）—— 中性灰 + 空心環，不是第三種評價
+    dismissed_at_arrival: { text: '看過 · 沒有進入決策', badge: '沒出手', cls: 'noted', dot: 'noted', fill: FILL_OFF_AXIS, hollow: true },
     // 舊語意（既有紀錄，仍要認得）
-    stayed_disciplined: { text: '跟著流程完成', badge: '跟著流程', cls: 'win', dot: 'entry', fill: FILL_ALIGNED },
+    stayed_disciplined: { text: '跟著流程完成', badge: '跟著流程', cls: 'win', dot: 'entry', fill: FILL_ALIGNED, hollow: false },
     // ⚠️ `cls` 原本是 'breakeven'，但 `timed_out` 在 LEGACY_DISCIPLINED_TAGS 裡 ——
     //    也就是說同一筆紀錄，`isDisciplined()` 說算紀律、徽章卻印中性的「breakeven」。
     //    跟 fill 同一條規則：跟紀律走。
-    timed_out: { text: '完整走完', badge: '完整走完', cls: 'win', dot: 'exit', fill: FILL_ALIGNED },
-    broke_discipline: { text: '提前收束', badge: '提前收束', cls: 'loss', dot: 'cancel', fill: FILL_OFF },
+    timed_out: { text: '完整走完', badge: '完整走完', cls: 'win', dot: 'exit', fill: FILL_ALIGNED, hollow: false },
+    broke_discipline: { text: '提前收束', badge: '提前收束', cls: 'loss', dot: 'cancel', fill: FILL_OFF, hollow: false },
   };
 
   /**
@@ -381,7 +488,7 @@
    * 這裡不編一個看起來像結果的預設值。
    *
    * @param {string} tag
-   * @returns {?{text:string, badge:string, cls:string, dot:string, fill:string}}
+   * @returns {?{text:string, badge:string, cls:string, dot:string, fill:string, hollow:boolean}}
    */
   function outcomeView(tag) {
     return OUTCOME_VIEW[tag] || null;
@@ -496,7 +603,11 @@
    *            excludedNoReading:number, excludedStale:number, total:number}}
    */
   function disciplineByBand(records) {
-    var list = Array.isArray(records) ? records : [];
+    // 🔴 分母要先把軸外那些拿掉。一筆略過**本來就有讀數**（抵達面板量的），
+    //    所以它會乾乾淨淨地歸進某個帶位，然後以「這個帶位有一筆不算紀律」
+    //    的身分壓低那一格 —— 而他那一刻根本沒有做任何決策可以不紀律。
+    //    這是整條污染清單裡最難看出來的一處：它不但不報錯，還歸得很合理。
+    var list = decisionRecords(Array.isArray(records) ? records : []);
     var stats = [];
     var attributed = 0;
     for (var i = 0; i < BAND_ORDER.length; i++) {
@@ -1316,6 +1427,84 @@
   }
 
   // ═══════════════════════════════════════════════
+  // 到達時的那一波是什麼形狀（founder 2026-12-12 的前閘）
+  // ═══════════════════════════════════════════════
+  // 他自己的原文把條件寫得不能更窄：「I am only ever doing 1 of two things:
+  // 1) waiting for an elevator down sell. 2) riding my long runner.」
+  // 那是唯一決定「要不要出手」的事實 —— 而在這一刀之前，TENKI 在快訊到達
+  // 的那一刻一個字都沒問。錨點、門檻、三顆確認晶片全在**判定**那一刻才出現，
+  // 也就是他已經決定要交易之後。
+  //
+  // 語意正本：`domain/src/contracts/flush-shape.ts`（本段是它的鏡射，
+  // 改動要同步）。
+  //
+  // 🔴 TENKI **不看價格**，所以這一欄跟 tradeResult／runner 帳本／FBD 確認
+  //    同一種東西：他自己回報的事實。不得宣稱某一波是急跌、不得說急跌出現了、
+  //    不得替 setup 評級、不得替「沒有急跌還是進場」打分。
+  var FLUSH_SHAPES = ['elevator_down', 'no_elevator'];
+
+  /** 這一欄在紀錄上的欄位名。 */
+  var FLUSH_SHAPE_FIELD = 'flushShape';
+
+  /**
+   * 那一題的兩顆晶片。
+   *
+   * 🔴 用的是**他自己方法論的詞**（「急跌」），不改寫成白話 ——
+   *    改寫等於 TENKI 在定義這個方法。
+   *
+   * 🔴 **兩顆都不得上語意色。** 答「不是急跌」不是失敗狀態，那是他自己的
+   *    篩選在運作，正是 2026-12-12 那份回顧最驕傲的一段。染色就是替他打分，
+   *    與 FBD 三顆晶片、`v6/index.html` 判定鍵那兩條既有紅線同一條。
+   *
+   * ⚠️ 第二顆寫「不是急跌」而不是「不是」：這份標籤**同時**是詳情頁讀回時
+   *    印出來的字（`flushShapeLabel`），而「不是」單獨一個詞在那裡讀不出
+   *    它在回答什麼。晶片上的字與讀回的字必須是同一份（同
+   *    `fbdConfirmationLabel` 的既有做法）。
+   *
+   * ⚠️ 標籤裡**不得出現點數或幅度**（「20 點以上」、「垂直」）—— 顯著低點的
+   *    三種定義與沖刷深淺都還沒拿到 go/no-go 的定義，寫進共用文案就是替
+   *    方法論補一個它沒說的判準。
+   */
+  var FLUSH_SHAPE_CHIPS = [
+    { value: 'elevator_down', label: '急跌下來的' },
+    { value: 'no_elevator', label: '不是急跌' },
+  ];
+
+  /** 那一題在畫面上怎麼問。抵達面板與詳情頁共用這一句。 */
+  var FLUSH_SHAPE_QUESTION = '這一波是急跌下來的嗎';
+
+  /**
+   * 這個值在畫面上怎麼說。讀回用的字跟晶片上的字是**同一份**。
+   *
+   * @param {string} value 該欄的值
+   * @returns {string|null} 畫面上的字，認不得就是 null
+   */
+  function flushShapeLabel(value) {
+    for (var i = 0; i < FLUSH_SHAPE_CHIPS.length; i += 1) {
+      if (FLUSH_SHAPE_CHIPS[i].value === value) return FLUSH_SHAPE_CHIPS[i].label;
+    }
+    return null;
+  }
+
+  /**
+   * 從一筆紀錄（或一個交棒信物、一份快照）上讀出那一波的形狀，
+   * 只留本契約認得的值。
+   *
+   * 沒回報、與認不出來，兩者都回 null —— 呼叫端分不出來，而且不需要分。
+   * 🔴 **不得補一個 `no_elevator`。** 那會把「他沒點那顆晶片」變成
+   *    「他說沒有急跌」，而配上一筆進場，那句話就變成 TENKI 指控他亂做。
+   *    同 `readFbdConfirmation` 拒絕補 `not_yet_seen` 那條既有紅線。
+   *
+   * @param {Object} rec 紀錄／信物／快照
+   * @returns {string|null}
+   */
+  function readFlushShape(rec) {
+    if (!rec) return null;
+    var v = rec[FLUSH_SHAPE_FIELD];
+    return FLUSH_SHAPES.indexOf(v) === -1 ? null : v;
+  }
+
+  // ═══════════════════════════════════════════════
   // 裝置回報 —— 關於決策**唯一**離開裝置的東西
   // ═══════════════════════════════════════════════
   // 🔴 送出去的是**一個整數**（今天還有幾筆在等結果），沒有標的、沒有判定、
@@ -1418,6 +1607,11 @@
     DISCIPLINED_TAGS: DISCIPLINED_TAGS,
     LEGACY_DISCIPLINED_TAGS: LEGACY_DISCIPLINED_TAGS,
     isDisciplined: isDisciplined,
+    DISMISSED_AT_ARRIVAL: DISMISSED_AT_ARRIVAL,
+    NON_DECISION_TAGS: NON_DECISION_TAGS,
+    isDismissal: isDismissal,
+    countsAsDecision: countsAsDecision,
+    decisionRecords: decisionRecords,
     resolveOutcomeTag: resolveOutcomeTag,
     defaultTradeResult: defaultTradeResult,
     awaitsResult: awaitsResult,
@@ -1478,6 +1672,12 @@
     allowsFbdConfirmation: allowsFbdConfirmation,
     fbdConfirmationLabel: fbdConfirmationLabel,
     readFbdConfirmation: readFbdConfirmation,
+    FLUSH_SHAPES: FLUSH_SHAPES,
+    FLUSH_SHAPE_FIELD: FLUSH_SHAPE_FIELD,
+    FLUSH_SHAPE_CHIPS: FLUSH_SHAPE_CHIPS,
+    FLUSH_SHAPE_QUESTION: FLUSH_SHAPE_QUESTION,
+    flushShapeLabel: flushShapeLabel,
+    readFlushShape: readFlushShape,
     openRecordCount: openRecordCount,
     reportOpenCount: reportOpenCount,
     MIN_BAND_SAMPLES_FOR_RATE: MIN_BAND_SAMPLES_FOR_RATE,

@@ -467,6 +467,31 @@ body{
 }
 .tl-edge.no-reading .ring-dot{display:none}      /* 沒有讀數就沒有資料點 */
 .tl-edge.no-reading::before{opacity:0.25}
+/* 🔴 讀數**過期**時的樣子（2026-12-12，founder 實機截圖抓到）。
+   那一屏同時在說兩件相反的事：圓心寫「讀數已過期」、教練卡寫「描述的不一定
+   是現在」，而環是**全飽和的金→綠→青**、「Clear」穿著帶位色。
+   `stale` 當時算出來了，卻只被用在三個地方（圓心那行字、CTA、信心膠囊）——
+   **顏色從來沒被問過**。
+   而顏色在這個產品裡會宣稱事實：gold = SECURED、cyan = ACTIVE
+   （CLAUDE.md 動畫/視覺那一節）。一筆自己宣告「不一定是現在」的讀數
+   不得穿 SECURED 與 ACTIVE —— 那跟文案的紅線是同一條。
+   ⚠️ **刻意不沿用 `.no-reading`**：①那個 class 名會說謊（讀數是存在的，
+   只是舊了）；②兩件事本來就該分得出來（檔案別處已經有「『沒有讀數』與
+   『讀數已過期』是兩件事，分開講」）。所以過期**留著資料點** ——
+   那個量真的發生過，只是跟著環一起降下來；沒有讀數才是沒有點。 */
+.tl-edge.stale-reading{filter:drop-shadow(0 0 18px rgba(0,180,216,0.06))}
+.tl-edge.stale-reading .ring-outer-wrap,
+.tl-edge.stale-reading .ring-inner-wrap{
+  /* 同 `.no-reading`：環有呼吸動畫在跑，而 CSS 動畫優先級高過一般宣告 ——
+     不關掉它，這裡寫 opacity/filter 會整段失效。 */
+  animation:none !important;
+  filter:saturate(0.15) brightness(0.55) !important;
+  opacity:0.40 !important;
+}
+/* 資料點只降彩度與亮度，**不碰 opacity** —— 那一欄歸入場動畫的 `.revealed` 管，
+   搶過來會讓點在揭示之前就先亮起來。 */
+.tl-edge.stale-reading .ring-dot{filter:saturate(0.15) brightness(0.55) !important}
+.tl-edge.stale-reading::before{opacity:0.25}
 .tl-edge-score.awaiting{
   /* 環心是環的 62%，而環吃 vw —— 所以環心也是 vw 的函式（實測 360→121px、
      390→129px）。字級卻是寫死的 30px：四個中文字剛好 121px，在 360 上零餘裕就換行。
@@ -1122,6 +1147,10 @@ body{
 .result.win{background:rgba(0,180,216,0.15);color:var(--zone-clear)}
 .result.loss{background:rgba(255,69,58,0.12);color:#ff7e76}
 .result.breakeven{background:rgba(142,142,147,0.15);color:var(--n-400)}
+/* 🔴 軸外（看過但沒有進入決策）。視覺上跟 `breakeven` 同一個中性灰，但**不共用
+   那個 class** —— `breakeven` 是損益詞，而這一筆根本沒有交易可以打平。
+   同一個外觀、兩個名字，是為了讓下一個人改其中一個時不會連帶改掉另一個。 */
+.result.noted{background:rgba(142,142,147,0.15);color:var(--n-400)}
 /* 🔴 `no_trade` ＝「不成立 · 我不做」。CLAUDE.md：**兩個出口都算紀律** ——
    它不是一個警告，把它染成警告色等於用顏色責備一個正確的決定。→ 中性帶位。 */
 .result.no_trade{background:var(--neutral-950);color:var(--n-200)}
@@ -1348,6 +1377,7 @@ body{
 .tl-strip-legend .lg{width:7px;height:7px;border-radius:50%;display:inline-block}
 .tl-strip-legend .lg.ok{background:var(--zone-clear)}
 .tl-strip-legend .lg.off{background:var(--zone-strain)}
+.tl-strip-legend .lg.noted{background:transparent;border:1.5px solid var(--n-400);box-sizing:border-box}
 .tl-strip-legend .lg-note{color:var(--n-500);margin-left:auto}
 
 .tl-empty{display:none;flex-direction:column;align-items:center;text-align:center;padding:36px 20px 16px;gap:8px}
@@ -1387,10 +1417,23 @@ body{
 .tl-event .dot.entry,
 .tl-event .dot.exit{background:var(--zone-clear);box-shadow:0 0 6px var(--zone-clear)}
 .tl-event .dot.cancel{background:var(--zone-strain)}
+/* 🔴 軸外：**中性灰 + 空心環**。灰一個人撐不住這個宣稱 —— 認不得的 tag 的
+   fallback 也是灰，所以形狀也要不同（`docs/VISUAL-DIRECTION.md` §3.8）。
+   空心＝「這一筆不在那條軸上」，實心灰＝「這一筆我認不得」。 */
+.tl-event .dot.noted{background:transparent;border:1.5px solid var(--n-400);box-sizing:border-box}
+/* 🔴 認不得的 tag 原本借 `exit` 的 class —— 也就是 `--zone-clear`，
+   一個認不得的紀錄會在圖上長成「有判定」。它只該長成「不知道」。 */
+.tl-event .dot.unknown{background:var(--n-400)}
 /* 掃描是一次量測（live）→ cyan ＝ ACTIVE，不是警告。 */
 .tl-event .dot.scan{background:var(--cyan-core)}
 .tl-event .desc{flex:1;font-size:13px;color:#fff}
-.tl-event .tl-edge{font-size:11px;color:var(--n-400);font-variant-numeric:tabular-nums}
+/* 🔴 這一格原本也叫 `.tl-edge` —— 跟 Today 那顆**大環**同名。那條規則是
+   `width:min(72vw,300px);height:同` 外加一層 bloom 光暈與一道旋轉掃光，
+   而這裡只蓋了 font-size／color，蓋不掉尺寸。於是 Event Log 的每一列都被
+   一個 211×281px 的空格子撐開，`.desc` 被擠到 28px 寬、一行一個字，
+   卡片中央還浮著那顆環的光暈。2026-12-13 顯示略過的紀錄時才看見 ——
+   但它對每一列都是真的，跟這一刀無關。名字改掉，不要再共用。 */
+.tl-event .tl-evt-dur{font-size:11px;color:var(--n-400);font-variant-numeric:tabular-nums}
 
 /* ═══════════════════════════════════════════════════
    LAB SCREEN
@@ -1966,6 +2009,9 @@ a.lab-wide{text-decoration:none}
   border-radius:14px;
   display:flex;gap:12px;align-items:flex-start;
 }
+/* 🔴 `display:flex` 會打敗 `[hidden]` 的預設 `display:none` —— 少了這一條，
+   認不得的 tag 會留下一張只有標題的空卡（而 JS 以為它收起來了）。 */
+.sd-insight[hidden]{display:none}
 .sd-insight .ic{
   width:32px;height:32px;border-radius:10px;flex-shrink:0;
   /* insight 是**資訊**，不是警告 —— 這張卡的工作不是宣稱一個狀態。→ 中性。 */
@@ -3103,7 +3149,7 @@ a.lab-wide{text-decoration:none}
     <!-- 決策收束判定的唯一來源。⚠️ 必須排在下面那個 inline script 之前 ——
          那支在**頂層**就讀 window.TENKI_OUTCOME（OUTCOME_STORE_KEY_V6 / isDisciplinedV6），
          放到頁尾跟其他 script 一起載會來不及。絕對路徑：本頁同時掛在 /v3/ 與 /preview/v6/。 -->
-    <script src="/preview/decision-outcome.js?v=do19"></script>
+    <script src="/preview/decision-outcome.js?v=do22"></script>
     <script src="/preview/usage-summary.js?v=us3"></script>
     <!-- Datum Glyphs：圖示的單一來源。本頁的圖示一律是 `data-datum` 佔位，
          由下面 ICON_SVG 旁的 hydrate() 填 —— 不要再把 path 抄進 HTML。 -->
@@ -3425,6 +3471,10 @@ a.lab-wide{text-decoration:none}
                  它量得到的那句話 —— 與上方 meta 的「N 次未判定」同一個詞。 -->
             <span><i class="lg ok"></i>有判定</span>
             <span><i class="lg off"></i>未判定</span>
+            <!-- 🔴 第三格不是第三種評價。「有判定／未判定」是紀律那條軸的兩端，
+                 而「沒出手」是**不在那條軸上** —— 他看過、答了形狀那一題、
+                 然後決定今天不走這一趟。所以它既不進「未判定」也不進分母。 -->
+            <span><i class="lg noted"></i>沒出手</span>
             <!-- 點的**大小**吃 marks（r = 3 + min(marks,6)*0.7），先前完全沒有圖例，
                  於是「為什麼有的點比較大」在畫面上無法回答。 -->
             <span class="lg-note">點越大 · 標記越多</span>
@@ -3699,6 +3749,22 @@ a.lab-wide{text-decoration:none}
            判定在當時是終局的，所以填結果那一格在他那一筆上是隱藏的，
            而他真的做了一次交易。founder 2026-10-12 裁決：算一筆，判定可以後來改。
            判準全部在 decision-outcome.js（allowsLaterEntry / laterEntryPatch）。 -->
+      <!-- 到達時的那一波是什麼形狀（刀 1，規劃 docs/research/MANCINI-REVIEW-2026-12.md §2）。
+           🔴 **唯讀，而且排在確認之前** —— 方法論次序：急跌是 gate 0（快訊到達
+              那一刻的那一題），確認是 step 3，進場是 step 4。
+           🔴 唯讀的理由跟下面那一列完全相同、而且更強：這一欄的全部價值是它記的是
+              **他按「進入決策」之前**說的話。事後可改，就會在賠錢之後被重構成
+              「我當時覺得是急跌」。
+           ⚠️ 沒答就整張卡不顯示 —— 不印「—」、不印「不是急跌」。
+              「他沒告訴我們」與「他說不是急跌」是兩件事，而第二句配上一筆進場
+              就是 TENKI 指控他亂做。
+           ⚠️ 問句與答案的字**都**來自共用模組（FLUSH_SHAPE_QUESTION /
+              flushShapeLabel）—— 在這裡再寫一份就會跟抵達面板漂開。 -->
+      <div class="card sd-backfill" id="sdFlushRow" hidden>
+        <div class="sd-backfill-q" id="sdFlushQ"></div>
+        <div class="sd-backfill-note" id="sdFlushVal"></div>
+      </div>
+
       <!-- 進場前看到的確認（§7 step 3，founder 2026-12-11 的黃金法則）。
            🔴 **自己一張卡，不能塞進「結果回填」那張。** 第一版就塞在裡面，
               而那張卡 `cell.hidden = rec.outcomeTag !== 'judged_entered'` ——
@@ -5003,6 +5069,12 @@ function setState(s){
   // 沒過期就本來就該接回來。旗標不會永遠留著，只是換一個人負責。
   if(s === 'running') publishActiveDecision();
   else if(prev === 'running') clearActiveDecision();
+  // 🔴 教練卡的過期文案會指名「進決策前」，所以它是**跨過 running 就會過期**
+  //    的一句話 —— 進出 running 都要重算。
+  //    改之前整條鏈**從來沒有在這裡重算過**：`renderCoachLine()` 只掛在
+  //    `renderHeroReading()` 上，而那支只在切到 today 分頁、開頁與掃描收尾時跑。
+  //    於是 founder 在同一頁按下「開始」之後，那句話就一直留在畫面上。
+  if(s === 'running' || prev === 'running') renderCoachLine();
   // 環境層只在決策進行中亮起 —— 「選好了」還不是「正在做」。
   const phone = document.querySelector('.phone');
   if(phone) phone.classList.toggle('decision-live', s === 'running');
@@ -5460,6 +5532,11 @@ function saveV6Outcome(session, outcomeTag){
   //    認得的值走共用模組，不在這裡再認一次。
   const confirmed = window.TENKI_OUTCOME.readFbdConfirmation(session);
   if(confirmed !== null) all[all.length - 1].fbdConfirmation = confirmed;
+  // 🔴 刀 1：到達時的那一波是什麼形狀（規劃 §2）。同上那條紀律 ——
+  //    **沒答就整個欄位不存在**。這一欄的預設值特別貴：補 'no_elevator' 等於
+  //    讓紀錄說「他說沒有急跌卻還是進場了」，而那是他方法論裡最嚴重的一句指控。
+  const flush = window.TENKI_OUTCOME.readFlushShape(session);
+  if(flush !== null) all[all.length - 1].flushShape = flush;
   if(all.length > 200) all = all.slice(all.length - 200);
   localStorage.setItem(OUTCOME_STORE_KEY_V6, JSON.stringify(all));
   window.TENKI_OUTCOME.reportOpenCount();
@@ -5683,6 +5760,9 @@ function activeDecisionSnapshot(){
     // 這條動線的常態就是**離開 App 去下單**，而他是在離開之前點的那顆。
     // 回來看到它不見了，就等於 TENKI 忘記他剛剛說過的話。
     fbdConfirmation: sess.fbdConfirmation || null,
+    // 到達時的那一波是什麼形狀（刀 1）。跟上面那一欄同一個理由要列進來：
+    // 他是在**離開 App 去下單之前**答的，而這條動線的常態就是離開。
+    flushShape: sess.flushShape || null,
   };
 }
 
@@ -5767,6 +5847,10 @@ function acceptHandoff(){
     // 交棒信物沒帶就是 null —— 不得退回 `Date.now()` 或 `h.ts`，那會把
     // 「我不知道他何時收到」講成「他一收到就點了」。
     sess.alertAt = (typeof h.alertAt === 'number' && isFinite(h.alertAt)) ? h.alertAt : null;
+    // 🔴 刀 1：他在抵達面板上答的那一題（規劃 §2）。只接回認得的值 ——
+    // 判準走共用模組，不在這裡再認一次。沒答就是 null，**不得退回 'no_elevator'**：
+    // 那會把「他沒點」變成「他說沒有急跌」，配上一筆進場就是 TENKI 指控他亂做。
+    sess.flushShape = window.TENKI_OUTCOME.readFlushShape(h);
     // 🔴 從快訊交棒過來的決策**一律走守望**，不看 Lab 那個開關。
     // 理由不是圖方便：快訊流程的收束語意本來就是「有沒有做出判定」
     // （docs/TRADINGVIEW-ALERT-SPEC.md §9、decision-outcome.js 的語意斷點）。
@@ -5845,6 +5929,7 @@ function resumeActiveDecision(){
   sess.alertAt = (typeof m.alertAt === 'number') ? m.alertAt : null;
   // 只接回認得的值 —— 判準走共用模組，不在這裡再認一次。
   sess.fbdConfirmation = window.TENKI_OUTCOME.readFbdConfirmation(m);
+  sess.flushShape = window.TENKI_OUTCOME.readFlushShape(m);
   sess.watch = !!m.watch;
   // 🔴 跟 acceptHandoff() 完全同一個順序陷阱：setState('running') 已經跑過
   // renderTmplChip() 了，而那時 sess.watch 還沒接回來 —— 一筆守望決策接回來
@@ -6515,13 +6600,16 @@ function exportOutcomesCsv(){
   // 用 | 串接、對齊同一個順序。csvEscape 已經處理引號/逗號/換行。
   // 🔴 沒讀數的節點寫 'no_reading'，不留空也不填預設帶位 —— 空白會被下游讀成
   // 「漏了」，而填一個帶位就是造假。
-  const cols = ['ts','datetime','symbol','templateId','outcomeTag','reachedReadiness','durationSec','contextTag','marks','markLabels','markBands'];
+  // 🔴 `flushShape`（刀 1 的那一題）自從落地就沒進 CSV —— 匯出是「把紀錄帶走」，
+  //    漏一欄就等於那一欄不存在。略過的紀錄身上**只有**這一欄有內容。
+  const cols = ['ts','datetime','symbol','templateId','outcomeTag','flushShape','reachedReadiness','durationSec','contextTag','marks','markLabels','markBands'];
   const lines = [cols.join(',')];
   rows.forEach(r => {
     const evs = Array.isArray(r.events) ? r.events : [];
     lines.push([
       r.ts, r.ts ? new Date(r.ts).toISOString() : '', r.symbol, r.templateId,
-      r.outcomeTag, r.reachedReadiness, r.durationSec, r.contextTag,
+      r.outcomeTag, window.TENKI_OUTCOME.readFlushShape(r),
+      r.reachedReadiness, r.durationSec, r.contextTag,
       r.marks == null ? '' : r.marks,
       evs.map(e => e.label || '').join('|'),
       evs.map(e => e.band || 'no_reading').join('|')
@@ -6533,7 +6621,8 @@ function exportOutcomesCsv(){
   a.href = url; a.download = 'tenki-decisions-' + new Date().toISOString().slice(0,10) + '.csv';
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  labInfo('已匯出 ' + rows.length + ' 筆決策紀錄', 'CSV 已開始下載。');
+  // ⚠️ 「決策紀錄」改成「紀錄」—— 這份檔案裡現在也有他看過但沒出手的那些。
+  labInfo('已匯出 ' + rows.length + ' 筆紀錄', 'CSV 已開始下載。');
 }
 
 /**
@@ -6859,7 +6948,35 @@ const COACH_LINE_V6 = {
   strain:  '掃描當下不太穩。這種時候流程比直覺可靠 —— 照你的清單走。',
 };
 const COACH_STALE_V6 = '這筆讀數超過 15 分鐘了，描述的不一定是現在。要進決策前建議重新掃一次。';
+/**
+ * 決策**已經開始之後**的過期文案 —— 只留事實，拿掉那個動作。
+ *
+ * 🔴 2026-12-12 founder 實機截圖：底座 00:07 正在守望，而這張卡還在說
+ *    「要**進決策前**建議重新掃一次」—— 那道門已經在他背後了。
+ *    一句指名時刻的文案（「進場前」「開始前」）是一個**會過期的宣稱**，
+ *    狀態跨過那個時刻就不再成立。
+ *
+ * ⚠️ 拿掉的只有「進決策前」那個時間指涉，不是「重新掃」這個動作本身 ——
+ *    守望中途想重掃完全合理。動作留在環下面那顆 `#edgeScanCta`，
+ *    而「圓心放量到什麼、動作放環下面」是這個檔案既有的分工
+ *    （見 `renderHeroReading()` 裡那段註解）。所以卡片退回純事實，
+ *    不是把路關掉。
+ */
+const COACH_STALE_LIVE_V6 = '這筆讀數超過 15 分鐘了，描述的不一定是現在。';
 const COACH_LOW_CONF_V6 = '（這次的取景條件一般，讀數僅供參考。）';
+
+/**
+ * 現在有沒有一筆決策正在跑。
+ *
+ * 用底座的狀態當唯一判準（`setState` 寫的那一個），不另外讀跨頁標記 ——
+ * 從 `/decision-alert/` 接回來的那條路也會走 `setState('running')`，
+ * 所以這一個問法兩條路都蓋得到，而且不會跟底座各說各話。
+ *
+ * @returns {boolean}
+ */
+function decisionRunningV6(){
+  return STATES[stateIdx] === 'running';
+}
 
 /** 教練卡：只依真讀數說話，沒讀數就直說沒有。 */
 function renderCoachLine(){
@@ -6867,7 +6984,10 @@ function renderCoachLine(){
   if(!el) return;
   const r = loadReadingV6();
   if(!r){ el.textContent = COACH_NO_READING_V6; return; }
-  if(Date.now() - r.ts >= READING_FRESHNESS_MS_V6){ el.textContent = COACH_STALE_V6; return; }
+  if(Date.now() - r.ts >= READING_FRESHNESS_MS_V6){
+    el.textContent = decisionRunningV6() ? COACH_STALE_LIVE_V6 : COACH_STALE_V6;
+    return;
+  }
   el.textContent = COACH_LINE_V6[r.band]
     + (r.confidence === 'low' ? COACH_LOW_CONF_V6 : '');
 }
@@ -6899,7 +7019,9 @@ function renderHeroReading(){
     }
     // 環降成待機軌道，別再假裝自己有資料
     const edgeEl = document.querySelector('.tl-edge');
-    if(edgeEl) edgeEl.classList.add('no-reading');
+    // ⚠️ 兩個 class 都要處理：讀數被清掉時若 `stale-reading` 留在身上，
+    //    下一次有新讀數時 `.no-reading` 移除了、它還黏著。
+    if(edgeEl){ edgeEl.classList.add('no-reading'); edgeEl.classList.remove('stale-reading'); }
     zoneEl.textContent = '還沒有今天的讀數';
     zoneEl.style.color = '';
     const ctaEl = document.getElementById('edgeScanCta');
@@ -6919,11 +7041,18 @@ function renderHeroReading(){
     scoreEl.textContent = BAND_LABEL_V6[r.band];
     scoreEl.classList.add('band');
     scoreEl.classList.remove('awaiting');
-    scoreEl.style.color = BAND_COLOR_V6[r.band] || '';
+    // 🔴 過期就不穿帶位色。**字留著**（「Clear」是一件發生過的事實），
+    //    但顏色是一個**現在式的宣稱** —— cyan = ACTIVE，而這筆讀數
+    //    自己正在說「描述的不一定是現在」。清掉 inline 色之後退回
+    //    `.tl-edge-score` 的白（這個產品的顏色語彙裡沒有主人的那一個）。
+    scoreEl.style.color = stale ? '' : (BAND_COLOR_V6[r.band] || '');
   }
   // 兩個方向都要清，否則狀態會卡在待機樣式
   const edgeElOn = document.querySelector('.tl-edge');
-  if(edgeElOn) edgeElOn.classList.remove('no-reading');
+  if(edgeElOn){
+    edgeElOn.classList.remove('no-reading');
+    edgeElOn.classList.toggle('stale-reading', stale);
+  }
   const ctaOn = document.getElementById('edgeScanCta');
   // 帶位上了主位之後，這一行改報**新鮮度** —— 再說一次「Clear」是廢話，
   // 「什麼時候量的」才是使用者接著會問的問題。
@@ -7092,7 +7221,13 @@ function outcomeMeta(rec){
  * @param {{name:string, symbol:?string}} m - outcomeMeta 的結果。
  * @returns {string}
  */
-function outcomeTitle(m){ return m.symbol ? m.symbol + ' · ' + m.name : m.name; }
+// 🔴 `m.name` 認不得模板時會 fallback 成 `rec.symbol`，於是兩格變成同一個字，
+//    印出「QQQ · QQQ」。略過的紀錄**沒有 templateId**（他沒選過模板），所以
+//    這一刀之後每一列都長這樣 —— 跟註解裡那個「Health Stress · Health Stress」
+//    是同一家族，只是從另一邊進來的。相同就只印一次。
+function outcomeTitle(m){
+  return (m.symbol && m.symbol !== m.name) ? m.symbol + ' · ' + m.name : (m.symbol || m.name);
+}
 /**
  * 「有沒有進入核心段」這一格。
  *
@@ -7112,6 +7247,9 @@ function readinessCellV6(rec, meta){
     // 在列表上長得一模一樣，而那兩件事能宣稱的東西不一樣（它沒有用時、
     // 沒有軌跡、沒有當下的讀數）。這一格的職責本來就是「缺讀數時報來源」。
     if(window.TENKI_OUTCOME.isBackfilled(rec)) return '補記';
+    // 🔴 略過不能說成「快訊決策」—— 他看過那一則，沒有做任何決策。
+    //    這一格的職責是「缺讀數時報來源」，所以只報來源。
+    if(window.TENKI_OUTCOME.isDismissal(rec.outcomeTag)) return '快訊';
     return rec.source === 'alert' ? '快訊決策' : '—';
   }
   return (rec.reachedReadiness ? '達 ' : '未達 ') + meta.segLabel;
@@ -7253,7 +7391,14 @@ function renderSessionScreen(){
   //    —— 看起來像排序壞了，而且那正是 2026-10-15 已經修過一次的同一種病。
   const OCC = window.TENKI_OUTCOME.occurredAt;
   const recs = loadOutcomes().slice().sort((a,b) => (OCC(b)||0) - (OCC(a)||0));
-  const count = recs.length;
+  // 🔴 `recs` 是**清單**要顯示的全部（略過混在同一條時間軸裡，founder 2026-12-13）。
+  //    `decided` 是**數字**的範圍。兩個分開，因為這一頁同時做兩件事：
+  //    「給我看發生了什麼」與「告訴我做了幾次決策」。混用一個變數，那些數字就會
+  //    把他看過但沒出手的那些算成決策 —— 而最難看出來的是下面那個減法：
+  //    `count - entered - stoodDown` 會把一筆略過標成「離開時沒有判定」，
+  //    一個他從來沒做過的指控。
+  const decided = window.TENKI_OUTCOME.decisionRecords(recs);
+  const count = decided.length;
   // 🔴 2026-10-11：這三格原本是「對齊率 / 決策次數 / 平均用時」，
   //    其中兩格的**名字比它量到的東西大**，而那正是這個 repo 反覆記載的那條傷。
   //
@@ -7271,8 +7416,8 @@ function renderSessionScreen(){
   //      計時器用另一個方向裝回去。沒有 founder 的話之前不要加。
   //
   //    換上三個**各自獨立、而且真的會變動**的計數；判準全部走共用模組。
-  const stoodDown = recs.filter(r => r.outcomeTag === 'judged_stood_down').length;
-  const entered = recs.filter(r => r.outcomeTag === 'judged_entered');
+  const stoodDown = decided.filter(r => r.outcomeTag === 'judged_stood_down').length;
+  const entered = decided.filter(r => r.outcomeTag === 'judged_entered');
   // 「已填」＝ 不在等結果。這裡不自己比 `tradeResult`，走 awaitsResult() ——
   // `pending` / `null` / 沒有這個欄位是三種寫法同一件事，那個判準只有一份。
   const filled = entered.filter(r => !window.TENKI_OUTCOME.awaitsResult(r)).length;
@@ -7290,7 +7435,9 @@ function renderSessionScreen(){
   document.getElementById('statResultFilled').textContent =
     entered.length ? (filled + '/' + entered.length) : '—';
 
-  const empty = count === 0;
+  // 🔴 空狀態看的是**清單**空不空，不是決策數 —— 只有略過的那一天，清單上有東西。
+  //    用 `count` 當判準會把幽靈卡蓋在真紀錄上面。
+  const empty = recs.length === 0;
   document.getElementById('sessionEmpty').classList.toggle('show', empty);
   document.getElementById('sessionInsight').style.display = empty ? 'none' : '';
   // ⚠️ 空清單時只收起「最近的決策」那個標題，**不收整列** ——
@@ -7309,15 +7456,25 @@ function renderSessionScreen(){
     // 而且有幾筆的**結果**可能還沒填：不講出來就是讓畫面宣稱一件它不知道的事。
     // ⚠️ 只陳述事實，不下指示（不寫「請去填」）—— 同 §9b 硬規則 3 的精神：
     // 這一句是在報「有幾筆還不知道」，不是在評價。
-    const awaiting = recs.filter(r => window.TENKI_OUTCOME.awaitsResult(r)).length;
+    const awaiting = decided.filter(r => window.TENKI_OUTCOME.awaitsResult(r)).length;
     // 「離開而未判定」不是上面兩類的任何一類，而它是這頁唯一真正算得上「沒走完」
     // 的情形 —— 用減法推，才不會因為以後多一個 tag 就默默漏掉一群紀錄。
+    // 🔴 被減數是 `count`（決策數），不是 `recs.length`。少了這一步，略過就會從
+    //    減法的另一端掉出來，被標成「離開時沒有判定」。
     const abandoned = count - entered.length - stoodDown;
-    document.getElementById('sessionInsightBody').innerHTML =
-      '<b>' + count + '</b> 次決策：<b>' + entered.length + '</b> 次判定成立並進場、' +
-      '<b>' + stoodDown + '</b> 次判定不成立。' +
-      (abandoned ? '另有 <b>' + abandoned + '</b> 次離開時沒有判定。' : '') +
-      (awaiting ? '還有 <b>' + awaiting + '</b> 次的結果沒填。' : '');
+    // 🔴 軸外那些**自己一句**，不併進「N 次決策」那一句。併進去就是在說他做了
+    //    N 次決策而其中幾次是略過 —— 而略過正是「我沒有做這個決策」。
+    //    ⚠️ 只有略過的那一天，前半句整段不出現：「0 次決策：0 次⋯⋯0 次⋯⋯」
+    //    是三個真的 0，但讀起來像一張成績單，而他那天什麼都沒做錯。
+    const dismissed = recs.length - count;
+    const noteDismissed = dismissed
+      ? '另外看過 <b>' + dismissed + '</b> 則快訊沒有出手。' : '';
+    document.getElementById('sessionInsightBody').innerHTML = (count
+      ? '<b>' + count + '</b> 次決策：<b>' + entered.length + '</b> 次判定成立並進場、' +
+        '<b>' + stoodDown + '</b> 次判定不成立。' +
+        (abandoned ? '另有 <b>' + abandoned + '</b> 次離開時沒有判定。' : '') +
+        (awaiting ? '還有 <b>' + awaiting + '</b> 次的結果沒填。' : '')
+      : '') + noteDismissed;
   }
 
   document.getElementById('sessionList').innerHTML = recs.map((r, i) => {
@@ -7346,7 +7503,8 @@ function renderSessionScreen(){
 // ═════════════════════════════════════════════════
 const outcomeDotV6 = (tag) => {
   const v = window.TENKI_OUTCOME.outcomeView(tag);
-  return v ? { cls: v.dot, fill: v.fill } : { cls: 'exit', fill: 'var(--n-400)' };
+  return v ? { cls: v.dot, fill: v.fill, hollow: !!v.hollow }
+           : { cls: 'unknown', fill: 'var(--n-400)', hollow: false };
 };
 
 function renderTimeline(){
@@ -7360,7 +7518,12 @@ function renderTimeline(){
   //    是**同一個百分比、同一個名字**（見 renderSessionScreen 的註解）。
   //    `isDisciplinedV6()` 真正量到的是「有沒有做出判定」，所以這裡就講那件事，
   //    而且講成**計數**：百分比會把「3 筆裡 3 筆」寫成 100%，而點只有三顆。
-  const noJudgment = recs.filter(r => !isDisciplinedV6(r.outcomeTag)).length;
+  // 🔴 「未判定」的分母只能是**算一次決策的那些**。不過濾的話一筆略過會被算成
+  //    「離開時沒有判定」—— 它連決策都沒開始，不可能沒判定。
+  const decided = window.TENKI_OUTCOME.decisionRecords(recs);
+  const noJudgment = decided.filter(r => !isDisciplinedV6(r.outcomeTag)).length;
+  // 軸外那些**單獨講**（圖例第三格對應的就是它）。
+  const dismissed = recs.length - decided.length;
   const empty = count === 0;
 
   document.getElementById('tlEmpty').classList.toggle('show', empty);
@@ -7374,8 +7537,11 @@ function renderTimeline(){
 
   // 0 筆未判定時**不印那一句**：「0 次離開時沒有判定」是把一件沒發生的事
   // 擺上畫面，而且會被讀成一個待辦。沒有就只講筆數。
+  // ⚠️ 「N 筆」描述的是**上面那些點**，所以它是 `count`（整份）—— 點有幾顆就說幾筆。
+  //    後面兩段才是分類，而兩段各自只在真的有的時候出現。
   document.getElementById('tlStripMeta').innerHTML = '<b>' + count + '</b> 筆'
-    + (noJudgment ? ' · ' + noJudgment + ' 次未判定' : '');
+    + (noJudgment ? ' · ' + noJudgment + ' 次未判定' : '')
+    + (dismissed ? ' · ' + dismissed + ' 則沒出手' : '');
 
   // strip dots：24h 軸 — x=時間、色=outcome、r 依 marks 微幅放大
   const W = 320, padL = 12, padR = 12, plot = W - padL - padR, y = 56;
@@ -7384,9 +7550,16 @@ function renderTimeline(){
     const mins = isNaN(d.getTime()) ? 0 : (d.getHours() * 60 + d.getMinutes());
     const x = padL + plot * (mins / 1440);
     const rad = 3 + Math.min(r.marks || 0, 6) * 0.7;
-    const fill = outcomeDotV6(r.outcomeTag).fill;
+    const dot = outcomeDotV6(r.outcomeTag);
+    const fill = dot.fill;
+    // 🔴 空心的點**不給光暈** —— drop-shadow 會沿著環的外緣再畫一圈，
+    //    於是「空心」在小半徑下看起來又變回實心，形狀這個區分就沒了。
+    const paint = dot.hollow
+      ? 'fill="none" stroke="' + fill + '" stroke-width="1.5"'
+      : 'fill="' + fill + '"';
+    const glow = dot.hollow ? '' : ';filter:drop-shadow(0 0 4px ' + fill + ')';
     return '<circle class="tl-dot" cx="' + x.toFixed(1) + '" cy="' + y + '" r="' + rad.toFixed(1) +
-      '" fill="' + fill + '" style="animation-delay:' + (Math.min(i, 10) * 40) + 'ms;filter:drop-shadow(0 0 4px ' + fill + ')"/>';
+      '" ' + paint + ' style="animation-delay:' + (Math.min(i, 10) * 40) + 'ms' + glow + '"/>';
   }).join('');
 
   // event log：每筆決策一列（dot 色沿用 outcome，右側顯示用時）
@@ -7398,7 +7571,11 @@ function renderTimeline(){
       '<div class="time">' + fmtTimeOfDay(r.ts) + '</div>' +
       '<div class="dot ' + dotCls + '"></div>' +
       '<div class="desc">' + escHtml(m.name) + ' · ' + txt + '</div>' +
-      '<div class="tl-edge">' + fmtDur(r.durationSec || 0) + '</div></div>';
+      // 🔴 `fmtDur(r.durationSec || 0)` 會把「不知道」印成「0:00」—— 那正是
+      //    `fmtDurCell()` 存在的理由，而它的 doc comment 早就寫著這條傷。
+      //    這一列是整個 repo 裡最後一處還在繞過它的地方（補記的紀錄、被上限
+      //    收掉的紀錄、以及現在的略過，三種都沒有用時）。
+      '<div class="tl-evt-dur">' + fmtDurCell(r) + '</div></div>';
   }).join('');
 }
 
@@ -7409,12 +7586,38 @@ function renderTimeline(){
 // ═════════════════════════════════════════════════
 let currentSessionTs = null;
 
+/**
+ * 詳情頁那一句。
+ *
+ * 🔴 **每一句話都要靠通過一個正向測試拿到**，不得有 fallthrough。舊版只認得
+ *    `broke_discipline` 與 `timed_out`，其餘**全部**落到最後那句「跟著流程完成」
+ *    —— 包括 `abandoned_no_judgment`（離開而未判定）。也就是說：打開一筆他根本
+ *    沒做出判定的紀錄，畫面會恭喜他跟著流程完成了。CLAUDE.md 點名的「讓好消息
+ *    成為 fallthrough 分支」就是這個形狀，而這一刀之前它一直在線上。
+ * ⚠️ 認不得的 tag 回空字串 —— 呼叫端會把整張卡收起來，而不是替它編一句。
+ *
+ * @param {Object} rec
+ * @param {Object} meta
+ * @returns {string} HTML，或認不得時的空字串
+ */
 function buildDetailInsight(rec, meta){
-  if(rec.outcomeTag === 'broke_discipline')
+  const tag = rec.outcomeTag;
+  if(window.TENKI_OUTCOME.isDismissal(tag))
+    return '這一則你看過了，沒有進入決策。';
+  if(tag === 'judged_entered') return '這次判定成立，進場了。';
+  if(tag === 'judged_stood_down') return '這次判定不成立，沒有進場。';
+  if(tag === 'abandoned_no_judgment') return '這次離開的時候沒有做出判定。';
+  if(tag === 'broke_discipline')
     return '這次在 <b>' + escHtml(meta.segLabel) + '</b> 段之前就收束。下次可留意，觀察期走完再決定。';
-  if(rec.outcomeTag === 'timed_out')
-    return '這次完整走完 <b>' + fmtDur(rec.durationSec||0) + '</b>，節奏跟到底。';
-  return '這次進入 <b>' + escHtml(meta.segLabel) + '</b> 段後才收束，跟著流程完成。';
+  if(tag === 'timed_out')
+    // 🔴 被上限收掉的 `timed_out` 紀錄沒有用時（`durationSec` 是 null）——
+    //    `|| 0` 會印成「完整走完 0:00」。沒有那個量就不講那個量。
+    return typeof rec.durationSec === 'number'
+      ? '這次完整走完 <b>' + fmtDur(rec.durationSec) + '</b>，節奏跟到底。'
+      : '這次完整走完，節奏跟到底。';
+  if(tag === 'stayed_disciplined')
+    return '這次進入 <b>' + escHtml(meta.segLabel) + '</b> 段後才收束，跟著流程完成。';
+  return '';
 }
 
 /** 節點的狀態章顯示成一句話。沒讀數就直說沒讀數 —— 不留空、也不編。 */
@@ -7661,6 +7864,31 @@ function renderLaterEntry(rec){
     //    `openSessionDetail()` 重新從 store 讀，所以也不會留下舊值。
     openSessionDetail(rec.ts);
   });
+}
+
+/**
+ * 詳情頁上「到達時的那一波」那一列（唯讀，刀 1）。
+ *
+ * 🔴 沒答 → 整張卡不顯示。**不印「—」、不印「不是急跌」**：那會讓一筆沒答的
+ *    紀錄看起來像是他說了什麼，而他什麼都沒說。
+ * 🔴 不評價。畫面只讀回他說的那個詞 —— 「不是急跌」配一筆沒進場正是他的
+ *    篩選在運作，而「不是急跌」配一筆進場是個**完全說得通的回報**
+ *    （契約末段 docblock）。所以這一列沒有任何顏色、圖示或形容詞。
+ * ⚠️ 問句與答案的字都走共用模組，這一頁不自己寫一份。
+ *
+ * @param {Object} rec store 裡的那一筆
+ */
+function renderFlushShape(rec){
+  const row = document.getElementById('sdFlushRow');
+  const q = document.getElementById('sdFlushQ');
+  const val = document.getElementById('sdFlushVal');
+  if(!row || !q || !val) return;
+  const OUT = window.TENKI_OUTCOME;
+  const v = OUT.readFlushShape(rec);
+  if(v === null){ row.hidden = true; val.textContent = ''; return; }
+  row.hidden = false;
+  q.textContent = OUT.FLUSH_SHAPE_QUESTION;
+  val.textContent = OUT.flushShapeLabel(v);
 }
 
 /**
@@ -7990,8 +8218,11 @@ function openSessionDetail(ts){
   //    答了「我不做」的那一筆上印「未判定」，而那正是這一刀要修掉的那句話。
   //    `judgedAtCeiling` 必須排在 `endedByCeiling` **前面**（後者對兩種都真）。
   //    ⚠️ 答了「沒有判定」的那一筆照舊落在「未判定」—— 那句話對它是真的。
+  // 🔴 略過要排在最前面：它既沒有用時、也不是補記，照舊寫法會落到「沒有用時」
+  //    —— 那句話對它是真的，但答的是錯的問題（他沒有在量時間，他沒有進來）。
   document.getElementById('sdSubtitle').textContent = fmtWhen(rec) + ' · ' + (
-    timed ? fmtDur(dur) + ' 用時'
+    window.TENKI_OUTCOME.isDismissal(rec.outcomeTag) ? '沒有進入決策'
+      : timed ? fmtDur(dur) + ' 用時'
       : window.TENKI_OUTCOME.judgedAtCeiling(rec) ? fmtDurCell(rec) + ' · 上限到了才判定'
         : window.TENKI_OUTCOME.endedByCeiling(rec) ? fmtDurCell(rec) + ' 未判定'
           : window.TENKI_OUTCOME.isBackfilled(rec) ? '補記'
@@ -8006,8 +8237,11 @@ function openSessionDetail(ts){
   icEl.style.color = m.color;
   icEl.innerHTML = ICON_SVG[m.icon] || ICON_SVG.heart;
   document.getElementById('sdOutcomeHeadline').textContent = outcomeTextV6(rec.outcomeTag);
+  // 🔴 略過那一筆不印「0 個標記」。標記是決策進行中才做得到的事 ——
+  //    在一筆從來沒開始的紀錄上印一個 0，就是把「不可能」講成「沒做到」。
   document.getElementById('sdOutcomeSub').textContent =
-    readinessCellV6(rec, m) + ' · ' + marks + ' 個標記';
+    readinessCellV6(rec, m)
+    + (window.TENKI_OUTCOME.isDismissal(rec.outcomeTag) ? '' : ' · ' + marks + ' 個標記');
 
   // Segment track（三段由 durationSec 推導）—— 沒有那個量就整張卡片不出現。
   document.getElementById('sdSegCard').hidden = !timed;
@@ -8031,6 +8265,7 @@ function openSessionDetail(ts){
   renderExitTime(rec);
   // 進場前的確認（§7 step 3）—— 排在 runner 之前，因為方法論的次序是
   // 確認 → 進場 → 管理，而 DOM 順序也是這樣。
+  renderFlushShape(rec);
   renderFbdConfirmation(rec);
   // Runner 帳本（§4 的進場之後那一半）—— 呼叫順序跟 DOM 順序一致，
   // 而且它的衝突行吃 `tradeResult`／`closedAt`，排在它們之後最不容易漏。
@@ -8084,7 +8319,12 @@ function openSessionDetail(ts){
       window.TENKI_OUTCOME.heldPrecision(rec) === 'minute' ? fmtHeldMinutes(held) : fmtDur(held);
   }
 
-  document.getElementById('sdInsight').innerHTML = buildDetailInsight(rec, m);
+  // 🔴 認不得的 tag ⇒ 空字串 ⇒ 整張卡收起來。留一張只有標題「Pattern Insight」
+  //    的空卡，看起來是壞掉；而替它編一句就是舊版那個 fallthrough。
+  const insightHtml = buildDetailInsight(rec, m);
+  document.getElementById('sdInsight').innerHTML = insightHtml;
+  const insightCard = document.getElementById('sdInsight').closest('.sd-insight');
+  if(insightCard) insightCard.hidden = !insightHtml;
 
   document.getElementById('sessionDetail').classList.add('open');
 }
