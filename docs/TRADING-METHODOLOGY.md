@@ -536,11 +536,10 @@ Step 1: 判斷 Mode → Step 2: 選擇策略 → Step 3: 等待結構 → Step 4
    兩組都沒有值：他沒說哪一種會改變 go/no-go
    （`docs/DECISION-INTELLIGENCE.md` §1「不要因為表格有洞就去把它填滿」）。
 
-   ⚠️ **這一刀只蓋住他按下「進入決策」的那些快訊。** 他答了「不是急跌」然後按
-   「略過」的話，**什麼都不會留下** —— 略過這條路從來不產生紀錄。
-   規劃書 §2 說的「讓沒出手的那些天也留下紀錄」因此只實現了一半，
-   另一半需要「略過也記一筆」，而那是自己的一刀（新的 outcomeTag、Session 清單、
-   紀律統計、以及「它算不算今天第幾筆」這個一定會答錯的問題）。**不得順手做掉。**
+   ✅ **另一半已經補上（2026-12-13，刀 1b，見下方第 10 項）。** 這一刀原本只蓋住
+   他按下「進入決策」的那些快訊：答了「不是急跌」然後按「略過」的話什麼都不會留下，
+   所以規劃書 §2 的「讓沒出手的那些天也留下紀錄」當時只實現了一半。那個缺口是
+   **我自己在寫規劃書時主張了一個沒查證的效益**才被抓到的（`docs/PLAYBOOK.md` §3）。
 
    落點：`domain/src/contracts/flush-shape.ts`（語意正本）＋
    `apps/preview/decision-outcome.js`（鏡射）＋抵達面板（`?v=alert55`）＋
@@ -550,3 +549,84 @@ Step 1: 判斷 Mode → Step 2: 選擇策略 → Step 3: 等待結構 → Step 4
    `scripts/preview-decision-chain.mjs`（擺位、兩顆同色、再點取消、不擋那顆鍵、
    活過一次重載、沒答欄位不存在、答了走完整條鏈）＋
    `scripts/preview-drift.mjs`（值與順序、晶片覆蓋、沒有聚合、問句只有一份）。
+
+10. ✅ **略過也記一筆 —— 軸外那一格（2026-12-13，刀 1b）**
+
+    承第 9 項的缺口。沒有急跌的那一天，他會做的事就是**按略過** —— 而那正是
+    他方法論裡最常發生、也最該被看見的一天。在這一刀之前，略過只進事件記錄，
+    決策 store 什麼都沒有，於是「我今天看了三則、都不是我的場」在畫面上跟
+    「我今天沒開過 App」長得一模一樣。
+
+    **兩個拍板（founder 2026-12-13）**：
+
+    | 問題 | 決定 |
+    |---|---|
+    | 什麼時候記 | **答了形狀那一題才記**。沒答的略過是「他沒看」，不是「他看過之後決定不出手」 |
+    | 清單怎麼呈現 | **混在同一條時間軸，用顏色區分**（不是分兩區、不是另開一頁）|
+
+    🔴 **略過不是紀律，也不是破紀律 —— 它不在那條軸上。** `isDisciplined()` 的兩個
+    答案是「做了判定」與「該判定卻沒判定」，而略過是第三件事。所以它有自己的
+    `outcomeTag`（`dismissed_at_arrival`）與自己的顏色，而**不是**紀律兩色裡的一個。
+
+    🔴 **顏色是中性灰，而形狀也要不同。** 灰已經被「認不得的 tag」當 fallback 用了
+    （v6 `outcomeDotV6` 的 `--n-400`），所以光靠顏色這個區分撐不住 ——
+    略過的點畫**空心環**，三個既有的點都是實心（`docs/VISUAL-DIRECTION.md` §3.8：
+    一個宣稱不能只靠顏色承載）。⚠️ 空心的點**不給光暈**：drop-shadow 會沿著環的
+    外緣再畫一圈，小半徑下看起來又變回實心，形狀這個區分就沒了。
+
+    🔴 **`tradeResult` 一律 null，而這就是節奏結構上看不見它的全部理由。**
+    `countsAsTrade(null)` 是 false ⇒ `resolveDayCadence()` 完全不需要改一個字。
+    略過不消耗贏停額度、不推進雙輸熔斷。這不是靠呼叫端小心，是靠那個欄位的值。
+    `domain/src/__tests__/alert-dismissal.test.ts` 有兩條直接呼叫 `resolveDayCadence`
+    把這個結構性保證釘住（只有略過的一天仍是 `fresh`／0；一勝加一筆略過仍是
+    `stop_after_win`／1）。
+
+    🔴 **`durationSec` 不寫。** 他沒跑過計時器，而 0 會被印成「0:00」——
+    那是把「沒發生」講成「用了 0 秒決策」。
+
+    🔴 **過濾一律在產生數字的那支函式裡面，不在呼叫端。** 呼叫端有十處，漏一處
+    不會報錯，只會讓那個數字悄悄變大一點。所以 `decisionRecords()` 被放進
+    `rateText` / `disciplineRate` / `countUpRate` / `schemaNote` /
+    `renderMomentumStrip` / `disciplineByBand` 的第一行。
+    ⚠️ 讀寫路徑（`saveOutcome` / `writeTradeResultById` / `acceptReturnTicket` /
+    `existingField` / `openSessionDetail`）**不過濾** —— 那些地方讀整份再寫回去，
+    在那裡過濾一次就等於靜靜刪掉資料。
+
+    🔴 **整條清單裡最危險的是減法。** v6 Session 頁的
+    `abandoned = count - entered - stoodDown` 在不過濾的 `count` 下，會把一筆略過
+    標成「離開時沒有判定」—— 一個他從來沒做過的指控。守門明文斷言那句話**不出現**。
+
+    🔴 **它不得長出任何「略過率」。** 那會把「今天沒有我的場」做成一個要去改善的
+    數字，而這整條規劃的前提正是略過不是不紀律。契約與鏡射都有機械性的守門
+    （`dismissalRate` / `skipRate` / `dismissStreak` 一律擋）。
+
+    **順手修掉的四處既有假話**（顯示略過之後才浮出來，但它們對「補記」與
+    「被上限收掉」的紀錄早就是假的）：
+
+    - `buildDetailInsight()` 原本只認得兩個 tag，其餘**全部**落到最後那句
+      「跟著流程完成」—— 包括 `abandoned_no_judgment`。打開一筆他根本沒做出判定的
+      紀錄，畫面會恭喜他跟著流程完成了。這正是 CLAUDE.md 點名的「讓好消息成為
+      fallthrough 分支」，而它一直在線上。
+    - Timeline event log 的用時還在走 `fmtDur(r.durationSec || 0)` —— 那是整個 repo
+      最後一處繞過 `fmtDurCell()` 的地方，而後者的 doc comment 早就寫著這條傷。
+    - `timed_out` 那句話同一種：被上限收掉的紀錄 `durationSec` 是 null，
+      會印成「完整走完 0:00」。
+    - `resolveDayCadence` 的 `fresh` 印「今天還沒有決策紀錄」，而它的判準是
+      `countsAsTrade` —— 兩筆判定不成立照樣讓 `tradesToday` 是 0，於是畫面在他剛
+      寫完兩筆紀錄之後告訴他今天什麼紀錄都沒有。改成「今天還沒有進場的紀錄」。
+      ⚠️ chain harness 有三處**原本把那句假話釘著**。
+
+    落點：`domain/src/contracts/alert-dismissal.ts`（語意正本）＋
+    `apps/preview/decision-outcome.js`（鏡射＋`decisionRecords()`＋軸外那一格顏色，
+    `?v=do22`）＋抵達面板的兩條離開路徑（`?v=alert56`）＋v6 Session／Timeline
+    混排＋CSV 補 `flushShape` 欄。規劃全文：
+    `docs/research/MANCINI-REVIEW-2026-12.md` §2.2（含污染清單逐項）。
+    守門：`domain/src/__tests__/alert-dismissal.test.ts`（12 條）＋
+    `domain/src/__tests__/day-cadence.test.ts`（`fresh` 那一句 4 條）＋
+    `scripts/preview-decision-chain.mjs`（逐一量畫面上每個數字、四顆點的實心/空心、
+    空心不發光、顏色不撞語意色、圖例第三格、以及真的按鈕走一遍寫入路徑）＋
+    `scripts/preview-drift.mjs`（值與順序、OUTCOME_VIEW 有那一格、吃
+    `FILL_OFF_AXIS`、只有那一格空心、沒有略過率）。
+
+    ⚠️ **仍然沒蓋到的**：他把面板留在那裡**不處理**（既不進決策也不略過，直接切走
+    App）那條路不產生任何紀錄。那是對的 —— 沒有任何訊號說他看完了。
