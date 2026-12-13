@@ -46,6 +46,16 @@
  * Splitting it on a guess would invent a distinction the method never stated;
  * the sub-kinds get values when they get definitions
  * (`DECISION-INTELLIGENCE.md` §1: 不要因為表格有洞就去把它填滿).
+ *
+ * Founder 2026-12-13 supplies a **second, independent** text that again treats
+ * Acceptance as one thing (「明確的 Acceptance」) and still names no sub-kinds,
+ * so the single value now has two sources behind it and the rule above stands.
+ * That text does give the bar — 「清楚、明顯、讓你一眼就能辨認出來」 — and
+ * states that his default is `non_acceptance_protocol` whenever that bar is not
+ * met. 🔴 That prior must stay **out of the surface**: it is a fact about which
+ * answer is common, not a recommended one. Preselecting a chip, ordering them to
+ * hint, or styling one as expected would make TENKI answer the question it asked
+ * him, which the compliance boundary at the top of this file forbids.
  */
 export const FBD_CONFIRMATIONS = [
   'acceptance',
@@ -111,7 +121,18 @@ export function readFbdConfirmation(record: {
 /**
  * Points above the reclaimed low that the Non-Acceptance Protocol requires,
  * per instrument. Founder 2026-12-11, for ES: 「向上超過 5 點，並且在其上方
- * 維持幾分鐘」 — matching §3 module 3's worked example (7405 + 5 = 7410).
+ * 維持幾分鐘」 — matching §3 module 3's worked example (7405 + 5 = 7410), and
+ * again 2026-12-13 (7323 + 5 = 7328).
+ *
+ * ⚠️ **This number means two things at once, and a reader who knows only one of
+ * them will misjudge any change to it.** Founder 2026-12-13: 「重要低點上方 5 點，
+ * 是 Failed Breakdown 最危險的區域，也是大部分虧損發生的地方。」 So the span
+ * `low .. low + offset` is the danger band, and the offset is simultaneously its
+ * upper edge and the protocol's trigger line. That is why the protocol is the
+ * answer when the read is unclear: it is not a second opinion, it is **waiting
+ * until price is out of the band**. Inside the band the only confirmation
+ * available is `acceptance`, because the protocol has not triggered yet.
+ * See `docs/TRADING-METHODOLOGY.md` §3.1 〈危險區，以及兩個協定的位置關係〉.
  *
  * 🔴 **Per instrument, and never inferred.** 5 is an ES index-point figure. An
  * instrument absent from this map has **no known offset**, so
