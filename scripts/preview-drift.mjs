@@ -346,6 +346,65 @@ checkTruthy('🔴 鏡射裡沒有長出任何 flush 的聚合或評級',
 }
 
 // ═══════════════════════════════════════════════════
+// 刀 1b：略過也記一筆 —— 軸外那一格
+//
+// 🔴 這一組的後果比常數漂移更安靜：`NON_DECISION_TAGS` 少一個值，略過就會
+//    悄悄被算成一次決策（進分母、進減法、被標成「離開時沒有判定」）。
+//    畫面上**沒有任何東西會變紅** —— 只有數字會變大一點。
+// ═══════════════════════════════════════════════════
+console.log('\n── 刀 1b：略過（軸外那一格）──');
+
+const DISMISS_TS = read('domain/src/contracts/alert-dismissal.ts');
+const DISMISS_MIRROR = read('apps/preview/decision-outcome.js');
+
+// ⚠️ 這兩邊的 denylist 寫的是**具名常數**（`[DISMISSED_AT_ARRIVAL]`），不是字面字串，
+//    所以 `stringArrayConst` 會回空陣列 —— 而空陣列跟空陣列比是**綠的**。
+//    第一版就是這樣過的；靠上面那條「讀得到」的前提才看見。要比值就得把名字解開。
+function resolvedTagArray(src, name) {
+  const m = src.match(new RegExp(`\\b${name}\\b[^=\\n]*=\\s*\\[`));
+  if (!m) return null;
+  // ⚠️ 不能從名字往後找第一個 `[` —— TS 那一側的型別標註 `: readonly string[]`
+  //    裡就有一對，於是它會切到一段空字串而安靜回 `[]`。從 `=` 之後才算。
+  const open = src.indexOf('[', m.index + m[0].lastIndexOf('='));
+  const close = src.indexOf(']', open);
+  return src.slice(open + 1, close).split(',')
+    .map((t) => t.trim()).filter(Boolean)
+    .map((t) => {
+      const lit = t.match(/^'([^']+)'$/);
+      return lit ? lit[1] : stringConst(src, t);
+    });
+}
+
+{
+  const ts = resolvedTagArray(DISMISS_TS, 'NON_DECISION_TAGS');
+  checkTruthy('NON_DECISION_TAGS 在 domain 讀得到並解得開（讀不到的話下一條會拿兩個空陣列互相比而全綠）',
+    Array.isArray(ts) && ts.length > 0 && ts.every((v) => typeof v === 'string'),
+    `ts=${JSON.stringify(ts)}`);
+  check('NON_DECISION_TAGS 值與順序一致', resolvedTagArray(DISMISS_MIRROR, 'NON_DECISION_TAGS'), ts);
+  const tag = stringConst(DISMISS_TS, 'DISMISSED_AT_ARRIVAL');
+  checkTruthy(`前提：tag 字串抓得到（${tag}）`, typeof tag === 'string' && tag.length > 5);
+  check('DISMISSED_AT_ARRIVAL 字串一致', stringConst(DISMISS_MIRROR, 'DISMISSED_AT_ARRIVAL'), tag);
+  // 🔴 成對的那一半：常數一致**不代表畫面認得它**。認不得就會掉進
+  //    `outcomeView` 的 null → v6 印「已記錄」的灰徽章，看起來像壞掉。
+  checkTruthy('🔴 OUTCOME_VIEW 有這個 tag 的一格（否則畫面上長成「已記錄」）',
+    new RegExp(`\\n\\s*${tag}:\\s*\\{`).test(DISMISS_MIRROR));
+  // 🔴 軸外只能是中性灰。給它 Clear／Strain 任何一個，就是在宣稱一件沒發生的事。
+  const axisLine = (DISMISS_MIRROR.match(new RegExp(`\\n\\s*${tag}:\\s*\\{[^}]*\\}`)) || [''])[0];
+  checkTruthy('🔴 軸外那一格吃 FILL_OFF_AXIS，不吃 Clear／Strain',
+    axisLine.includes('FILL_OFF_AXIS') && !/FILL_ALIGNED|FILL_OFF[^_]/.test(axisLine), axisLine.trim());
+  // 🔴 顏色一個人撐不住 —— 灰也是「認不得的 tag」的 fallback，所以形狀也要不同。
+  checkTruthy('🔴 軸外那一格是空心（形狀也要分，不只顏色）',
+    /hollow:\s*true/.test(axisLine), axisLine.trim());
+  // ⚠️ 成對的那一半：只有它是 true。別的格子跟著空心就等於沒有區分。
+  check('🔴 只有軸外那一格空心', (DISMISS_MIRROR.match(/hollow:\s*true/g) || []).length, 1);
+}
+
+// 🔴 它不得長出任何「略過率」。那會把「今天沒有我的場」做成一個要去改善的數字 ——
+//    而這整條規劃的前提正是：略過不是不紀律。
+checkTruthy('🔴 鏡射裡沒有長出任何略過的比率或連續紀錄',
+  !/dismissalRate|dismissRate|dismissedRate|skipRate|dismissStreak/.test(DISMISS_MIRROR));
+
+// ═══════════════════════════════════════════════════
 
 console.log('\n── 讀數歷史：鏡射 ──');
 for (const name of ['READINESS_HISTORY_SCHEMA', 'READINESS_HISTORY_MAX']) {

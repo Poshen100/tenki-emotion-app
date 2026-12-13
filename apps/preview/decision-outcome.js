@@ -69,6 +69,71 @@
       || LEGACY_DISCIPLINED_TAGS.indexOf(tag) !== -1;
   }
 
+  // ═══════════════════════════════════════════════
+  // 略過 —— 看過快訊但沒有進入決策
+  //
+  // 它**不在紀律這條軸上**。`isDisciplined()` 的兩個答案是「做了判定」與
+  // 「該判定卻沒判定」，而略過是第三件事：他看了、答了形狀那一題、
+  // 然後決定今天不走這一趟。那不是紀律，也不是破紀律。
+  //
+  // 鏡射 `domain/src/contracts/alert-dismissal.ts`（語意的來源）。
+  // ═══════════════════════════════════════════════
+
+  /** 「看過、答了那一題、沒有進入決策」的 outcomeTag。 */
+  var DISMISSED_AT_ARRIVAL = 'dismissed_at_arrival';
+
+  /**
+   * 不算一次決策的 tag。
+   *
+   * 🔴 **denylist，不是 allowlist。** 反過來寫（只認得兩個 `judged_*`）會
+   * 把既有紀錄與 v6 的舊語意 tag 一起靜靜丟掉 —— 那是資料損失，不是過濾。
+   */
+  var NON_DECISION_TAGS = [DISMISSED_AT_ARRIVAL];
+
+  /**
+   * 這一筆是略過嗎。
+   *
+   * @param {string} tag - 紀錄裡的 `outcomeTag`。
+   * @returns {boolean}
+   */
+  function isDismissal(tag) {
+    return tag === DISMISSED_AT_ARRIVAL;
+  }
+
+  /**
+   * 這一筆算不算一次決策。
+   *
+   * @param {string} tag - 紀錄裡的 `outcomeTag`。
+   * @returns {boolean}
+   */
+  function countsAsDecision(tag) {
+    return NON_DECISION_TAGS.indexOf(tag) === -1;
+  }
+
+  /**
+   * 只留下算一次決策的那些紀錄。
+   *
+   * 🔴 **畫面上每一個「N 次」與每一個比率的分母都要走這一支。** 略過要被
+   * 看見（混在同一條時間軸、中性色、空心點），但它不得進任何分子或分母。
+   * 最危險的不是比率，是**減法**：`count - entered - stoodDown` 會把一筆
+   * 略過算成「離開時沒有判定」—— 一個他從來沒做過的指控。
+   *
+   * ⚠️ **不要用在讀寫路徑上**（`saveOutcome` / `writeTradeResultById` /
+   * `acceptReturnTicket` / `existingField` / `openSessionDetail`）—— 那些
+   * 地方讀整份 store 再寫回去，在那裡過濾一次就等於靜靜刪掉資料。
+   *
+   * @param {Array<Object>} list - 整份 store。
+   * @returns {Array<Object>} 算決策的那些（順序不變）。
+   */
+  function decisionRecords(list) {
+    if (!list || !list.length) return [];
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && countsAsDecision(list[i].outcomeTag)) out.push(list[i]);
+    }
+    return out;
+  }
+
   /**
    * judgment → outcomeTag。
    *
@@ -374,7 +439,9 @@
    * `cls` 對應 v6 既有的 badge 樣式（win / breakeven / loss），
    * `dot` 對應 Timeline 的點類別，`fill` 是點的顏色。
    */
-  // 🔴 `fill` 一律由 `isDisciplined()` 推出來，**不是每個 tag 各挑一個顏色**。
+  // 🔴 `fill` 吃的是**這筆紀錄在不在紀律那條軸上**，不是每個 tag 各挑一個顏色。
+  // 軸上兩端各一色（判定了／該判定卻沒判定），**軸外一色**（略過 —— 他看過、
+  // 答了形狀那一題、然後沒有進入決策）。三色就是這條軸的全部形狀。
   // 上面那條規則（「畫面上任何跟紀律有關的數字、顏色、文案都要走這一支」）
   // 原本沒有掃到這裡：Timeline 的點與 strip 各自寫死三個色，於是
   //   · `judged_entered` 綠、`judged_stood_down` 青 —— **兩個都算紀律，卻不同色**
@@ -391,18 +458,26 @@
   // 而這裡正是「一顆沒有字的彩色圓點」。
   var FILL_ALIGNED = 'var(--zone-clear)';
   var FILL_OFF = 'var(--zone-strain)';
+  // 🔴 軸外只能是**中性灰** —— 略過沒有好壞，給它任何語意色都是在宣稱一件
+  //    沒發生的事。⚠️ 但灰已經被「認不得的 tag」當 fallback 用了
+  //    （v6 `outcomeDotV6` 的 `--n-400`），所以**形狀也要不同**：略過畫
+  //    空心環，三個既有的點都是實心（`docs/VISUAL-DIRECTION.md` §3.8：
+  //    一個宣稱不能只靠顏色承載）。
+  var FILL_OFF_AXIS = 'var(--n-400)';
   var OUTCOME_VIEW = {
     // 新語意（structure_watch_v1）
-    judged_entered: { text: '判定成立 · 已進場', badge: '判定成立', cls: 'win', dot: 'entry', fill: FILL_ALIGNED },
-    judged_stood_down: { text: '判定不成立 · 未進場', badge: '判定不成立', cls: 'win', dot: 'exit', fill: FILL_ALIGNED },
-    abandoned_no_judgment: { text: '沒有做出判定', badge: '未判定', cls: 'loss', dot: 'cancel', fill: FILL_OFF },
+    judged_entered: { text: '判定成立 · 已進場', badge: '判定成立', cls: 'win', dot: 'entry', fill: FILL_ALIGNED, hollow: false },
+    judged_stood_down: { text: '判定不成立 · 未進場', badge: '判定不成立', cls: 'win', dot: 'exit', fill: FILL_ALIGNED, hollow: false },
+    abandoned_no_judgment: { text: '沒有做出判定', badge: '未判定', cls: 'loss', dot: 'cancel', fill: FILL_OFF, hollow: false },
+    // 軸外（看過但沒有進入決策）—— 中性灰 + 空心環，不是第三種評價
+    dismissed_at_arrival: { text: '看過 · 沒有進入決策', badge: '沒出手', cls: 'noted', dot: 'noted', fill: FILL_OFF_AXIS, hollow: true },
     // 舊語意（既有紀錄，仍要認得）
-    stayed_disciplined: { text: '跟著流程完成', badge: '跟著流程', cls: 'win', dot: 'entry', fill: FILL_ALIGNED },
+    stayed_disciplined: { text: '跟著流程完成', badge: '跟著流程', cls: 'win', dot: 'entry', fill: FILL_ALIGNED, hollow: false },
     // ⚠️ `cls` 原本是 'breakeven'，但 `timed_out` 在 LEGACY_DISCIPLINED_TAGS 裡 ——
     //    也就是說同一筆紀錄，`isDisciplined()` 說算紀律、徽章卻印中性的「breakeven」。
     //    跟 fill 同一條規則：跟紀律走。
-    timed_out: { text: '完整走完', badge: '完整走完', cls: 'win', dot: 'exit', fill: FILL_ALIGNED },
-    broke_discipline: { text: '提前收束', badge: '提前收束', cls: 'loss', dot: 'cancel', fill: FILL_OFF },
+    timed_out: { text: '完整走完', badge: '完整走完', cls: 'win', dot: 'exit', fill: FILL_ALIGNED, hollow: false },
+    broke_discipline: { text: '提前收束', badge: '提前收束', cls: 'loss', dot: 'cancel', fill: FILL_OFF, hollow: false },
   };
 
   /**
@@ -410,7 +485,7 @@
    * 這裡不編一個看起來像結果的預設值。
    *
    * @param {string} tag
-   * @returns {?{text:string, badge:string, cls:string, dot:string, fill:string}}
+   * @returns {?{text:string, badge:string, cls:string, dot:string, fill:string, hollow:boolean}}
    */
   function outcomeView(tag) {
     return OUTCOME_VIEW[tag] || null;
@@ -1525,6 +1600,11 @@
     DISCIPLINED_TAGS: DISCIPLINED_TAGS,
     LEGACY_DISCIPLINED_TAGS: LEGACY_DISCIPLINED_TAGS,
     isDisciplined: isDisciplined,
+    DISMISSED_AT_ARRIVAL: DISMISSED_AT_ARRIVAL,
+    NON_DECISION_TAGS: NON_DECISION_TAGS,
+    isDismissal: isDismissal,
+    countsAsDecision: countsAsDecision,
+    decisionRecords: decisionRecords,
     resolveOutcomeTag: resolveOutcomeTag,
     defaultTradeResult: defaultTradeResult,
     awaitsResult: awaitsResult,

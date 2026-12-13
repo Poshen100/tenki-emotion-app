@@ -1147,6 +1147,10 @@ body{
 .result.win{background:rgba(0,180,216,0.15);color:var(--zone-clear)}
 .result.loss{background:rgba(255,69,58,0.12);color:#ff7e76}
 .result.breakeven{background:rgba(142,142,147,0.15);color:var(--n-400)}
+/* 🔴 軸外（看過但沒有進入決策）。視覺上跟 `breakeven` 同一個中性灰，但**不共用
+   那個 class** —— `breakeven` 是損益詞，而這一筆根本沒有交易可以打平。
+   同一個外觀、兩個名字，是為了讓下一個人改其中一個時不會連帶改掉另一個。 */
+.result.noted{background:rgba(142,142,147,0.15);color:var(--n-400)}
 /* 🔴 `no_trade` ＝「不成立 · 我不做」。CLAUDE.md：**兩個出口都算紀律** ——
    它不是一個警告，把它染成警告色等於用顏色責備一個正確的決定。→ 中性帶位。 */
 .result.no_trade{background:var(--neutral-950);color:var(--n-200)}
@@ -1373,6 +1377,7 @@ body{
 .tl-strip-legend .lg{width:7px;height:7px;border-radius:50%;display:inline-block}
 .tl-strip-legend .lg.ok{background:var(--zone-clear)}
 .tl-strip-legend .lg.off{background:var(--zone-strain)}
+.tl-strip-legend .lg.noted{background:transparent;border:1.5px solid var(--n-400);box-sizing:border-box}
 .tl-strip-legend .lg-note{color:var(--n-500);margin-left:auto}
 
 .tl-empty{display:none;flex-direction:column;align-items:center;text-align:center;padding:36px 20px 16px;gap:8px}
@@ -1412,6 +1417,13 @@ body{
 .tl-event .dot.entry,
 .tl-event .dot.exit{background:var(--zone-clear);box-shadow:0 0 6px var(--zone-clear)}
 .tl-event .dot.cancel{background:var(--zone-strain)}
+/* 🔴 軸外：**中性灰 + 空心環**。灰一個人撐不住這個宣稱 —— 認不得的 tag 的
+   fallback 也是灰，所以形狀也要不同（`docs/VISUAL-DIRECTION.md` §3.8）。
+   空心＝「這一筆不在那條軸上」，實心灰＝「這一筆我認不得」。 */
+.tl-event .dot.noted{background:transparent;border:1.5px solid var(--n-400);box-sizing:border-box}
+/* 🔴 認不得的 tag 原本借 `exit` 的 class —— 也就是 `--zone-clear`，
+   一個認不得的紀錄會在圖上長成「有判定」。它只該長成「不知道」。 */
+.tl-event .dot.unknown{background:var(--n-400)}
 /* 掃描是一次量測（live）→ cyan ＝ ACTIVE，不是警告。 */
 .tl-event .dot.scan{background:var(--cyan-core)}
 .tl-event .desc{flex:1;font-size:13px;color:#fff}
@@ -3128,7 +3140,7 @@ a.lab-wide{text-decoration:none}
     <!-- 決策收束判定的唯一來源。⚠️ 必須排在下面那個 inline script 之前 ——
          那支在**頂層**就讀 window.TENKI_OUTCOME（OUTCOME_STORE_KEY_V6 / isDisciplinedV6），
          放到頁尾跟其他 script 一起載會來不及。絕對路徑：本頁同時掛在 /v3/ 與 /preview/v6/。 -->
-    <script src="/preview/decision-outcome.js?v=do21"></script>
+    <script src="/preview/decision-outcome.js?v=do22"></script>
     <script src="/preview/usage-summary.js?v=us3"></script>
     <!-- Datum Glyphs：圖示的單一來源。本頁的圖示一律是 `data-datum` 佔位，
          由下面 ICON_SVG 旁的 hydrate() 填 —— 不要再把 path 抄進 HTML。 -->
@@ -3450,6 +3462,10 @@ a.lab-wide{text-decoration:none}
                  它量得到的那句話 —— 與上方 meta 的「N 次未判定」同一個詞。 -->
             <span><i class="lg ok"></i>有判定</span>
             <span><i class="lg off"></i>未判定</span>
+            <!-- 🔴 第三格不是第三種評價。「有判定／未判定」是紀律那條軸的兩端，
+                 而「沒出手」是**不在那條軸上** —— 他看過、答了形狀那一題、
+                 然後決定今天不走這一趟。所以它既不進「未判定」也不進分母。 -->
+            <span><i class="lg noted"></i>沒出手</span>
             <!-- 點的**大小**吃 marks（r = 3 + min(marks,6)*0.7），先前完全沒有圖例，
                  於是「為什麼有的點比較大」在畫面上無法回答。 -->
             <span class="lg-note">點越大 · 標記越多</span>
@@ -7446,7 +7462,8 @@ function renderSessionScreen(){
 // ═════════════════════════════════════════════════
 const outcomeDotV6 = (tag) => {
   const v = window.TENKI_OUTCOME.outcomeView(tag);
-  return v ? { cls: v.dot, fill: v.fill } : { cls: 'exit', fill: 'var(--n-400)' };
+  return v ? { cls: v.dot, fill: v.fill, hollow: !!v.hollow }
+           : { cls: 'unknown', fill: 'var(--n-400)', hollow: false };
 };
 
 function renderTimeline(){
@@ -7484,9 +7501,16 @@ function renderTimeline(){
     const mins = isNaN(d.getTime()) ? 0 : (d.getHours() * 60 + d.getMinutes());
     const x = padL + plot * (mins / 1440);
     const rad = 3 + Math.min(r.marks || 0, 6) * 0.7;
-    const fill = outcomeDotV6(r.outcomeTag).fill;
+    const dot = outcomeDotV6(r.outcomeTag);
+    const fill = dot.fill;
+    // 🔴 空心的點**不給光暈** —— drop-shadow 會沿著環的外緣再畫一圈，
+    //    於是「空心」在小半徑下看起來又變回實心，形狀這個區分就沒了。
+    const paint = dot.hollow
+      ? 'fill="none" stroke="' + fill + '" stroke-width="1.5"'
+      : 'fill="' + fill + '"';
+    const glow = dot.hollow ? '' : ';filter:drop-shadow(0 0 4px ' + fill + ')';
     return '<circle class="tl-dot" cx="' + x.toFixed(1) + '" cy="' + y + '" r="' + rad.toFixed(1) +
-      '" fill="' + fill + '" style="animation-delay:' + (Math.min(i, 10) * 40) + 'ms;filter:drop-shadow(0 0 4px ' + fill + ')"/>';
+      '" ' + paint + ' style="animation-delay:' + (Math.min(i, 10) * 40) + 'ms' + glow + '"/>';
   }).join('');
 
   // event log：每筆決策一列（dot 色沿用 outcome，右側顯示用時）
