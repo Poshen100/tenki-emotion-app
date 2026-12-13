@@ -3472,7 +3472,7 @@ console.log('\n── 刀 1b：略過也記一筆（不污染）──');
       dismissDotCls: dismissRows.length
         ? (dismissRows[0].querySelector('.dot') || {}).className : null,
       dismissEdge: dismissRows.length
-        ? (dismissRows[0].querySelector('.tl-edge') || {}).textContent : null,
+        ? (dismissRows[0].querySelector('.tl-evt-dur') || {}).textContent : null,
       dismissDotPaint: dismissRows.length ? (() => {
         const d = dismissRows[0].querySelector('.dot');
         const cs = getComputedStyle(d);
@@ -3480,6 +3480,16 @@ console.log('\n── 刀 1b：略過也記一筆（不污染）──');
       })() : null,
       legend: Array.from(document.querySelectorAll('.tl-strip-legend span'))
         .map((n) => n.textContent.trim()),
+      // 🔴 每一列的版面。`.desc` 被擠窄是這個 card 的既有病：那一格的 class
+      //    跟 Today 的大環同名（`.tl-edge`，300px + 光暈 + 旋轉掃光），
+      //    於是整列被撐成 281px 高、文字一行一個字。量**高度與 desc 寬**才看得到。
+      rowBox: rows.map((r) => {
+        const d = r.querySelector('.desc');
+        return {
+          h: +r.getBoundingClientRect().height.toFixed(1),
+          descW: d ? +d.getBoundingClientRect().width.toFixed(1) : 0,
+        };
+      }),
     };
   });
 
@@ -3512,6 +3522,12 @@ console.log('\n── 刀 1b：略過也記一筆（不污染）──');
     OWNED_1B.filter((c) => (tl.dismissDotPaint || {}).borderC === c), []);
   checkTruthy('🔴 圖例補了第三格（否則畫面上多一種點而沒人解釋它）',
     tl.legend.some((t) => t.includes('沒出手')));
+  // 🔴 看得見那一半：文字對了不代表版面沒壞。這兩條量的是**每一列的形狀** ——
+  //    一列事件是一行字，不是一個 281px 高、把 desc 擠成 28px 的方塊。
+  check('🔴 每一列都是一行高（沒有被任何東西撐開）',
+    tl.rowBox.filter((b) => b.h > 60).map((b) => b.h), []);
+  check('🔴 desc 欄拿得到該有的寬度（擠窄就會一行一個字）',
+    tl.rowBox.filter((b) => b.descW < 120).map((b) => b.descW), []);
 
   // ── 紀律完成率的分母 ──────────────────────────────────
   //

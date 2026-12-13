@@ -1427,7 +1427,13 @@ body{
 /* 掃描是一次量測（live）→ cyan ＝ ACTIVE，不是警告。 */
 .tl-event .dot.scan{background:var(--cyan-core)}
 .tl-event .desc{flex:1;font-size:13px;color:#fff}
-.tl-event .tl-edge{font-size:11px;color:var(--n-400);font-variant-numeric:tabular-nums}
+/* 🔴 這一格原本也叫 `.tl-edge` —— 跟 Today 那顆**大環**同名。那條規則是
+   `width:min(72vw,300px);height:同` 外加一層 bloom 光暈與一道旋轉掃光，
+   而這裡只蓋了 font-size／color，蓋不掉尺寸。於是 Event Log 的每一列都被
+   一個 211×281px 的空格子撐開，`.desc` 被擠到 28px 寬、一行一個字，
+   卡片中央還浮著那顆環的光暈。2026-12-13 顯示略過的紀錄時才看見 ——
+   但它對每一列都是真的，跟這一刀無關。名字改掉，不要再共用。 */
+.tl-event .tl-evt-dur{font-size:11px;color:var(--n-400);font-variant-numeric:tabular-nums}
 
 /* ═══════════════════════════════════════════════════
    LAB SCREEN
@@ -7569,7 +7575,7 @@ function renderTimeline(){
       //    `fmtDurCell()` 存在的理由，而它的 doc comment 早就寫著這條傷。
       //    這一列是整個 repo 裡最後一處還在繞過它的地方（補記的紀錄、被上限
       //    收掉的紀錄、以及現在的略過，三種都沒有用時）。
-      '<div class="tl-edge">' + fmtDurCell(r) + '</div></div>';
+      '<div class="tl-evt-dur">' + fmtDurCell(r) + '</div></div>';
   }).join('');
 }
 
