@@ -125,7 +125,10 @@ runner-ledger 的 docblock 把這種轉換稱為「the single most expensive mis
 
 ## 3. 三刀的順序
 
-### 刀 1：盤前計劃清單 + 快訊時把你自己寫的那一行讀回來（最小、最快、我建議先做這個）
+### 刀 1：盤前計劃清單 + 快訊時把你自己寫的那一行讀回來 ✅ **已落地（2026-12-14）**
+
+> 落地版與本段的差異見 §7.1／§7.2（一行＝一個做法、加了表頭欄位）與 §8（實作規格）。
+> 正本紀錄：`docs/TRADING-METHODOLOGY.md` §10 第 11 項。
 
 - 新面 `apps/preview/trade-plan.html`：一個清單，每列＝一個數字＋一行自己的備註（原文照打）
 - 快訊進來時：`makeAlert()` 已經帶 `price` 了（`decision-alert.js:705`）。
