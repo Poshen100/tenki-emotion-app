@@ -405,6 +405,59 @@ checkTruthy('🔴 鏡射裡沒有長出任何略過的比率或連續紀錄',
   !/dismissalRate|dismissRate|dismissedRate|skipRate|dismissStreak/.test(DISMISS_MIRROR));
 
 // ═══════════════════════════════════════════════════
+// 刀 1：盤前計劃綁定 —— 他自己的那幾行
+//
+// 🔴 這一組守的是**一條會安靜說謊的規則**：比對一旦長出容差，7047 的快訊就會
+//    讀回 7042 那一行的原文 —— 畫面上看起來完全正常，而他讀到的是另一個價位的
+//    承諾。沒有任何東西會變紅。
+// ═══════════════════════════════════════════════════
+console.log('\n── 刀 1：盤前計劃（原文進、原文出）──');
+
+const PLAN_TS = read('domain/src/contracts/trade-plan.ts');
+const PLAN_MIRROR = read('apps/preview/trade-plan.js');
+
+for (const state of ['none', 'matched', 'off_plan']) {
+  checkTruthy(`狀態 '${state}' 兩邊都在`,
+    PLAN_TS.includes(`'${state}'`) && PLAN_MIRROR.includes(`'${state}'`));
+}
+
+// 前提：下一條才有意義 —— 抓不到這個 token 的話「沒有容差」會對兩份空字串成立。
+checkTruthy('前提：兩邊的比對都寫成 `line.price === price`',
+  PLAN_TS.includes('line.price === price') && PLAN_MIRROR.includes('line.price === price'));
+
+// 🔴 容差的兩種長法：對 price 做加減，或對差值取絕對值。兩邊都不准有。
+const TOLERANCE = /Math\.abs\s*\(\s*line\.price|line\.price\s*[-+]\s*\d|price\s*[-+]\s*\d+\s*(<=|>=|<|>)/;
+check('🔴 兩邊都沒有容差比對（容差 = 讀回另一個價位的承諾）',
+  [TOLERANCE.test(PLAN_TS), TOLERANCE.test(PLAN_MIRROR)], [false, false]);
+
+// 🔴 更明確的一條：不得把 NAP 的 5 點偏移借來當查表門檻。
+//
+// ⚠️ 第一版直接對整份原始碼下 regex，當場誤報 —— 兩個檔的 JSDoc 裡都**寫著**
+//    「不得拿 NON_ACCEPTANCE_OFFSET_POINTS 當容差」這句警告。斷言的形狀跟證據的
+//    形狀沒對齊：它要抓的是「程式用了它」，量到的卻是「文字出現過它」。
+//    所以先把註解拿掉再測 —— 而那條警告留在註解裡才是對的，不該為了讓斷言過而刪掉。
+const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+{
+  const tsCode = stripComments(PLAN_TS);
+  const mirrorCode = stripComments(PLAN_MIRROR);
+  // 前提：拿掉註解之後還剩下程式。整份被清空的話下一條會對兩份空字串成立。
+  checkTruthy('前提：去註解後兩邊都還有程式',
+    tsCode.includes('line.price === price') && mirrorCode.includes('line.price === price'));
+  const OFFSET = /NON_ACCEPTANCE_OFFSET|nonAcceptanceThreshold/;
+  check('🔴 查表沒有引用非接受偏移（同一個數字不得代表三件事）',
+    [OFFSET.test(tsCode), OFFSET.test(mirrorCode)], [false, false]);
+  // 成對的一半：那條警告必須**留在註解裡**。把它刪掉，上面這條就變成沒有來由的規則。
+  checkTruthy('🔴 兩邊的註解都還寫著「不得拿那個偏移當容差」',
+    /NON_ACCEPTANCE_OFFSET|非接受門檻|偏移/.test(PLAN_TS) &&
+    /NON_ACCEPTANCE_OFFSET|非接受門檻|偏移/.test(PLAN_MIRROR));
+}
+
+// 🔴 它不得長出任何「計劃遵守率」—— 提案 §4.2 明文退役過一次（§10 第 7 項的「對齊率 100%」）。
+checkTruthy('🔴 兩邊都沒有長出計劃遵守率／連續天數',
+  !/planRate|adherenceRate|complianceRate|onPlanRate|planStreak/.test(PLAN_TS) &&
+  !/planRate|adherenceRate|complianceRate|onPlanRate|planStreak/.test(PLAN_MIRROR));
+
+// ═══════════════════════════════════════════════════
 
 console.log('\n── 讀數歷史：鏡射 ──');
 for (const name of ['READINESS_HISTORY_SCHEMA', 'READINESS_HISTORY_MAX']) {

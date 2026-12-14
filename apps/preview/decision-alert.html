@@ -562,6 +562,27 @@
       font-variant-numeric: tabular-nums; letter-spacing: 0.01em;
     }
     .entry-anchor:empty { display: none; }
+
+    /* 🔴 計劃讀回**一律中性色**。gold=SECURED、cyan=ACTIVE、綠=good、
+       燒橙=Strain、紅=error 在這個產品裡都已經有主人，而這一塊只是把他
+       自己寫的字讀回來 —— 給它任何一個語意色，就是 TENKI 在替那一行背書。
+       「不在計劃上」更不得上警示色：那是在講他的清單，不是在判他的錯。 */
+    .entry-plan { margin-top: 10px; }
+    .entry-plan[hidden] { display: none; }
+    .ep-head {
+      font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase;
+      color: var(--n-550); margin-bottom: 6px;
+    }
+    .ep-line {
+      font-size: 12px; line-height: 1.6; color: var(--n-200);
+      padding-left: 9px; border-left: 2px solid var(--n-700);
+    }
+    .ep-line + .ep-line { margin-top: 6px; }
+    .ep-absent { font-size: 12px; line-height: 1.6; color: var(--n-500); }
+    .ep-day {
+      font-size: 11px; line-height: 1.6; color: var(--n-450);
+      margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);
+    }
     .entry-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
     .entry-chips:empty { display: none; }
     .entry-chip {
@@ -960,6 +981,23 @@
             而 TENKI 連價格都沒在看。 -->
     <div class="entry-anchor" id="entryAnchor"></div>
 
+    <!-- 🔴 刀 1（計劃綁定）：把他盤前自己寫的那一行，在誘惑發生的那一刻原文讀回來。
+         規格 `docs/research/PLAN-BINDING-2026-12.md` §8，契約
+         `domain/src/contracts/trade-plan.ts`，清單在 `/plan/`。
+         🔴 **擺在錨點下面**：錨點是快訊帶來的裸數字，這一塊是他寫在那個
+            數字旁邊的那句話 —— 兩者貼在一起才看得出「這是我計畫好的區域」。
+         🔴 命中幾行就印幾行。一個價位可以有兩個做法（7015 同時是 Re-Test
+            與破底 FBD），只印第一行等於把另一個做法靜靜藏掉。
+         🔴 「不在計劃上」是在陳述**他的清單**，不是在評價這筆交易。
+            文案不得暗示做了會錯，顏色不得上警示色。
+         🔴 完全沒有計劃時整塊不顯示 —— 對一個從沒寫過計劃的人說
+            「不在計劃上」是一句沒有來由的指控。 -->
+    <div class="entry-plan" id="entryPlan" hidden>
+      <div class="ep-head" id="entryPlanHead"></div>
+      <div id="entryPlanBody"></div>
+      <div class="ep-day" id="entryPlanDay" hidden></div>
+    </div>
+
     <!-- 🔴 刀 1（前閘）：快訊到達時的那一題（規劃 docs/research/MANCINI-REVIEW-2026-12.md §2）。
          他把條件寫得不能更窄：「I am only ever doing 1 of two things:
          1) waiting for an elevator down sell. 2) riding my long runner.」
@@ -1166,6 +1204,7 @@
   <script src="/preview/readiness-scan.js?v=rs25"></script>
   <!-- 判定的唯一來源，必須排在 decision-alert.js 之前（後者在頂層就讀它）。 -->
   <script src="/preview/decision-outcome.js?v=do22"></script>
-  <script src="decision-alert.js?v=alert56"></script>
+  <script src="/preview/trade-plan.js?v=tp1"></script>
+  <script src="decision-alert.js?v=alert57"></script>
 </body>
 </html>

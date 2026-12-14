@@ -34,6 +34,11 @@
             "permanent": false
         },
         {
+            "source": "/plan",
+            "destination": "/plan/",
+            "permanent": false
+        },
+        {
             "source": "/story",
             "destination": "/story/",
             "permanent": false
@@ -69,6 +74,14 @@
         {
             "source": "/v3/(.*)",
             "destination": "/apps/preview/v6/$1"
+        },
+        {
+            "source": "/plan/",
+            "destination": "/apps/preview/trade-plan.html"
+        },
+        {
+            "source": "/plan/(.*)",
+            "destination": "/apps/preview/$1"
         },
         {
             "source": "/story/",

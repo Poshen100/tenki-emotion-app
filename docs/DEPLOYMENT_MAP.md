@@ -36,6 +36,7 @@ tenki-emotion-app.vercel.app
 ├── /preview/soul-enroll.html → apps/preview/          ✨ Soul Scan (direct path, = /preview/)
 ├── /story/                   → apps/preview/story.html ✨ Cinematic scroll-narrative landing page 🔒 Hero locked
 ├── /decision-alert/          → apps/preview/decision-alert.html 🔧 外部快訊 → 決策入口 demo（模擬 TradingView 快訊）
+├── /plan/                    → apps/preview/trade-plan.html 🔧 盤前計劃清單（原文進、原文出）
 ├── /finger/                  → apps/preview/finger-baseline.html 🔧 手指 PPG 90 秒基線校準（真相機實走）
 ├── /drift/                   → apps/preview/drift-alert.html 🔧 Drift Alert 偏移預警 demo（個人決策雷達 flagship）
 │     ├── #result             → 判定完的回程收束頁（讀 tenki.alert.return.v1）
@@ -57,6 +58,7 @@ tenki-emotion-app.vercel.app
 | `https://tenki-emotion-app.vercel.app/brand/*` | `brand/`（repo 根目錄） | 品牌靜態資產直達（logo/icon/favicon/marketing，vercel.json rewrites） | ✅ Active |
 | `https://tenki-emotion-app.vercel.app/story/` | `apps/preview/story.html` | 高質感滾動式敘事 landing page — Hero 進場（🔒 Hero locked，見 SYSTEM.md §8）、ScrollTrigger 產品故事、Login→Dashboard 轉場、嵌入 `/v3/` 的 Dashboard 預覽,CTA 連回 `/preview/` 與 `/v3/` | ✨ Active dev · 🔒 Hero locked |
 | `https://tenki-emotion-app.vercel.app/decision-alert/` | `apps/preview/decision-alert.html` | 外部快訊 → 決策入口 demo — 模擬 TradingView 快訊走 delivery policy（zone 閘門/冷卻/聚合）→ Decision Entry Panel → 模板建議 → 浮動決策計時條 → 事件鏈 log；「連接真實快訊」模式輪詢 `/api/alerts`。規格：`docs/TRADINGVIEW-ALERT-SPEC.md` | 🔧 Founder demo |
+| `https://tenki-emotion-app.vercel.app/plan/` | `apps/preview/trade-plan.html` | **盤前計劃清單** — 他自己打進來的價位＋原文（🔴 一行＝一個做法，同一個價位可以有兩行），外加一段管整天的表頭。快訊到達同一個價位時 `/decision-alert/` 讀回原文。只存本機、整條免費、TENKI 不排序不評價。契約 `domain/src/contracts/trade-plan.ts`，規格 `docs/research/PLAN-BINDING-2026-12.md` §8 | 🔧 Founder demo |
 | `…/v3/#decision` | `apps/preview/v6/index.html` | **從快訊交棒過來的決策計時器入口**（2026-08-20）。讀 `tenki.v6.handoff.v1` 後直接起跑那一筆決策（帶標的、`originAlertId`、關鍵價位），走結構守望而非倒數。規格：`docs/TRADINGVIEW-ALERT-SPEC.md` | 🔧 Founder demo |
 | `https://tenki-emotion-app.vercel.app/finger/` | `apps/preview/finger-baseline.html` | **手指 PPG 基線校準**（2026-09-11）— 🔗 **入口：`/v3/` Today 的信心膠囊「信心中 · 提升精度 ›」**；結果頁有「回到 Today」走回去（2026-10-28 接線前這一頁是孤島，產品裡沒有路走得到）。 真的取後鏡頭、90 秒、跑**引擎自己的** PPG pipeline：即時品質 reasons → 三項讀數（讀不到就是「—」並說明理由）→ 這次重複性與雜訊底線。🔴 頁面載的 `apps/preview/engine/` 是 `scripts/build-preview-ppg.mjs` 從 `packages/engine/src` **編出來的**，不是手抄鏡射；改 TS 沒重建，`scripts/preview-finger.mjs` 會紅。⚠️ iOS Safari 無 torch API，訊號較弱，品質門檻不因此放寬。規格：`docs/PHONE-PPG.md` | 🔧 Founder 實走 |
 | `https://tenki-emotion-app.vercel.app/drift/` | `apps/preview/drift-alert.html` | **Drift Alert 偏移預警**（2026-09-09，個人決策雷達 flagship）— 把使用者跟他自己比：偏移量 → 證據 X 光（樣本數/天數/provenance/信心理由）→ 校準證明（含「沒有明顯改變」）→ 決策分身 → 決策黑盒子事件鏈。判定全部來自 `apps/preview/drift.js`（engine `intelligence/` 的鏡射，`scripts/preview-drift.mjs` 逐一比對常數）。合成資料，無真實掃描。規格：`docs/DECISION-INTELLIGENCE.md` | 🔧 Founder demo |
