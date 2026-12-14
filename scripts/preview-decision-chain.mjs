@@ -3614,6 +3614,129 @@ console.log('\n── 刀 1b：略過也記一筆（不污染）──');
   await page.evaluate(() => localStorage.setItem('tenki.alert.outcomes.v1', '[]'));
 }
 
+
+// ═══════════════════════════════════════════════════
+// 刀 1：盤前計劃綁定 —— 他自己的那一行，在誘惑那一刻原文讀回來
+//
+// 🔴 這一段守的錯是**安靜的**：比對長出容差，7047 的快訊會讀回 7042 那一行；
+//    只印第一行，第二個做法就消失。兩種都不會讓畫面變紅。
+// ⚠️ demo 的單則快訊價位是寫死的 6851（`decision-alert.js` 的 makeAlert 呼叫點），
+//    所以種計劃就種在 6851 —— 不需要測試掛勾，走的是真的那顆鈕。
+// ═══════════════════════════════════════════════════
+{
+  console.log('\n── 刀 1：計劃讀回（原文進、原文出）──');
+
+  const PLAN_KEY = 'tenki.trade.plan.v1';
+  const DAY_NOTE = '7210-7215 失守，空方持續掌控，直到該平台重新收復。';
+  const L1 = 'FBD Re-Test 可以直接掛買，但風險較高。';
+  const L2 = '跌破隔夜低點 6851 並形成 FBD，這是可以交易的機會。';
+
+  /** 種一份計劃、重載（清掉同標的冷卻）、按真的鈕讓面板浮出來。 */
+  async function surfaceWithPlan(plan) {
+    await page.goto(`${base}/decision-alert/`, { waitUntil: 'domcontentloaded' });
+    await page.evaluate(([k, p]) => {
+      localStorage.removeItem(k);
+      if (p) localStorage.setItem(k, JSON.stringify(p));
+    }, [PLAN_KEY, plan]);
+    await page.goto(`${base}/decision-alert/`, { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(2500);
+    await page.evaluate(() => document.getElementById('btnSingle').click());
+    await page.waitForTimeout(900);
+    return page.evaluate(() => {
+      const box = document.getElementById('entryPlan');
+      const day = document.getElementById('entryPlanDay');
+      const line = document.querySelector('#entryPlanBody .ep-line');
+      const cs = line ? getComputedStyle(line).color : null;
+      return {
+        surfaced: document.getElementById('entrySheet').className.includes('show'),
+        hidden: !box || box.hidden,
+        head: document.getElementById('entryPlanHead').textContent,
+        lines: [...document.querySelectorAll('#entryPlanBody .ep-line')].map((n) => n.textContent),
+        absent: document.querySelector('#entryPlanBody .ep-absent')?.textContent ?? null,
+        day: day && !day.hidden ? day.textContent : null,
+        color: cs,
+        engageDisabled: !!document.getElementById('btnEngage').disabled,
+        anchor: document.getElementById('entryAnchor').textContent,
+      };
+    });
+  }
+
+  // ── (a) 命中：同一個價位的兩個做法都要印 ──
+  const matched = await surfaceWithPlan({
+    date: '2026-12-14',
+    header: { note: DAY_NOTE, cancelPrice: 7210 },
+    lines: [
+      { id: 'a', price: 7085, note: '等待測試 7085，接著重新收復 7096 再進場做多。' },
+      { id: 'b', price: 6851, note: L1 },
+      { id: 'c', price: 6851, note: L2 },
+    ],
+  });
+  checkTruthy('前提：面板真的浮出來了（不成立的話下面整組是死斷言）', matched.surfaced);
+  check('命中時這一塊顯示出來', matched.hidden, false);
+  check('標頭帶著計劃的日期', matched.head, '12/14 計劃');
+  // 🔴 整組裡最重要的一條。只印第一行＝把另一個做法靜靜藏掉。
+  check('🔴 同一個價位的兩個做法都印出來，順序照他寫的', matched.lines, [L1, L2]);
+  // 🔴 原文照印 —— 一個字都不准改寫、不准加形容詞。
+  check('🔴 讀回的是原文，沒有被改寫', matched.lines.join('|'), [L1, L2].join('|'));
+  check('命中時不印缺席那一句', matched.absent, null);
+  // 🔴 表頭那句裡的數字要長得跟他打的一樣（`formatLevel` 會印成 7,210.00）。
+  check('🔴 管整天那一段印出來，而且解除價位沒有被重新格式化',
+    matched.day, DAY_NOTE + '（收復 7210 解除）');
+  // 🔴 它記錄、不禁止 —— 跟刀 1 的那一題同一條紅線。
+  check('🔴 不擋：進入決策仍然按得下去', matched.engageDisabled, false);
+
+  // 🔴 一律中性灰：gold／cyan／綠／燒橙／紅在這個產品裡都已經有主人，
+  //    給這一塊任何一個語意色，就是 TENKI 在替那一行背書。
+  //    判準用「三個通道差得夠近」而不是比對某一個色值 —— 後者只擋得住今天這一個顏色。
+  {
+    const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(matched.color || '');
+    checkTruthy(`前提：量得到文字顏色（實際：${matched.color}）`, !!m);
+    if (m) {
+      const [r, g, b] = [Number(m[1]), Number(m[2]), Number(m[3])];
+      const spread = Math.max(r, g, b) - Math.min(r, g, b);
+      checkTruthy(`🔴 計劃原文是中性色，不穿任何語意色（rgb ${r},${g},${b}；色差 ${spread}）`,
+        spread <= 24);
+    }
+  }
+
+  // ── (b) 🔴 沒有容差：6851 + 5 = 6856 不得命中 6851 的快訊 ──
+  //
+  // 這條是整支 harness 裡**最安靜**的一個錯：有容差的話畫面完全正常，
+  // 而他讀到的是另一個價位的承諾。
+  const nearMiss = await surfaceWithPlan({
+    date: '2026-12-14', header: null,
+    lines: [{ id: 'n', price: 6856, note: '這是 6856 的做法，不是 6851 的。' }],
+  });
+  check('🔴 差 5 點（正好是非接受偏移）不得命中', nearMiss.lines, []);
+  checkTruthy('🔴 近失時說的是「不在清單上」，不是讀回隔壁那一行',
+    nearMiss.absent !== null && !nearMiss.absent.includes('6856'));
+
+  // ── (c) 有計劃但沒命中 → 中性地講缺席，而且不得帶評價 ──
+  const offPlan = await surfaceWithPlan({
+    date: '2026-12-14', header: null,
+    lines: [{ id: 'z', price: 7085, note: '等待測試 7085。' }],
+  });
+  check('沒命中時不印任何原文', offPlan.lines, []);
+  checkTruthy(`前提：缺席那一句讀得到（實際：${offPlan.absent}）`, !!offPlan.absent);
+  // 🔴 它在講**他的清單**，不是在判他的錯。這些字出現任何一個都越線了。
+  check('🔴 缺席那一句不得帶評價',
+    ['不該', '錯', '違反', '不守', '風險', '建議', '小心', '注意']
+      .filter((w) => (offPlan.absent || '').includes(w)), []);
+  check('🔴 沒命中也不擋', offPlan.engageDisabled, false);
+
+  // ── (d) 完全沒有計劃 → 整塊不顯示 ──
+  //
+  // 🔴 跟 (c) 不是同一件事：對一個從沒寫過計劃的人說「不在計劃上」，
+  //    是一句沒有來由的指控。
+  const noPlan = await surfaceWithPlan(null);
+  check('🔴 完全沒有計劃時整塊不顯示（不是印「不在計劃上」）', noPlan.hidden, true);
+  check('🔴 沒有計劃時，錨點行照舊 —— 這一刀不得動到既有的東西',
+    noPlan.anchor.startsWith('關鍵價位'), true);
+
+  // 收乾淨，別讓計劃漏到後面的斷言。
+  await page.evaluate((k) => localStorage.removeItem(k), PLAN_KEY);
+}
+
 check('整條鏈走完沒有任何 page error', pageErrors, []);
 
 await browser.close();
