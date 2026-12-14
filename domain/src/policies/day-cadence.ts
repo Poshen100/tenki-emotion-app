@@ -25,10 +25,17 @@
  * second shot.
  *
  * 🔴 `runner_stopped` is NOT permission to trade. His rule has TWO AND
- * conditions and the second one (a pre-planned setup) is not built yet
- * (`docs/research/PLAN-BINDING-2026-12.md` §2). So this state may only state
- * the fact that the runner left; releasing the collapse is the whole of its
- * effect, and no copy anywhere may turn it into 「可以再做一筆」.
+ * conditions and the second one (a pre-planned setup) landed on 2026-12-14 as
+ * a read-only reminder only — the plan is not yet on the record
+ * (`docs/research/PLAN-BINDING-2026-12.md` §3 刀 2). So this state may only
+ * state the fact that the runner left; releasing the collapse is the whole of
+ * its effect, and no copy anywhere may turn it into 「可以再做一筆」.
+ *
+ * Founder 2026-12-14 supplies a second text of the same cadence table which
+ * adds a qualifier the earlier one lacked: 「持有 Runner，停止交易；**只有極少數
+ * 情況**會在下午再做一筆」. So the afternoon second trade is rare by his own
+ * account, which is independent support for keeping this state mute rather
+ * than encouraging. Anyone widening it should have to argue against that line.
  */
 
 import type { RunnerOutcome } from '../contracts/runner-ledger';
