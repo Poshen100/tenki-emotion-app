@@ -418,6 +418,7 @@
     'silentArea', 'logList', 'backdrop', 'entrySheet',
     'entryPing', 'entrySymbol', 'entryCond', 'entryAge', 'entrySource', 'entryAnchor', 'entryChips',
     'entryFlush', 'entryFlushQ', 'entryFlushChips',
+    'entryPlan', 'entryPlanHead', 'entryPlanBody', 'entryPlanDay',
     'entryNote', 'entryState', 'entryBand', 'entryReadingAge', 'entryRescan', 'entryEvidence',
     'entryDiscLabel', 'entryDiscRate', 'entryStrip', 'entryDiscipline', 'entryCadence', 'entryCost',
     'btnDismiss', 'btnEngage',
@@ -955,11 +956,71 @@
 
     el.entryNote.textContent = alert.note || '';
 
+    renderEntryPlan(alert);
     renderEntryFlush();
     renderEntryState();
     renderEntryDiscipline(alert);
     renderEntryCost(alert);
     updateEntryAge(alert);
+  }
+
+  /**
+   * 計劃讀回 —— 把他盤前自己寫在這個價位旁邊的那句話，原文印出來。
+   *
+   * 判準在 `trade-plan.js` 的 `planReadback()`（語意正本
+   * `domain/src/contracts/trade-plan.ts`）。這裡**只負責印**，不自己比對：
+   * 比對規則（精確相等、回陣列、不回最接近的）只能有一份。
+   *
+   * 🔴 三態分開，而且 `none` 與 `off_plan` 不是同一件事：
+   *    沒有計劃 → 整塊不顯示（對沒寫過計劃的人說「不在計劃上」是沒有來由的指控）
+   *    有計劃沒命中 → 中性地講出清單的缺席
+   *    命中 → **命中幾行就印幾行**
+   * 🔴 用 `textContent`。他的原文照印，不解析、不執行、不加形容詞。
+   *
+   * @param {object} alert - 這則快訊。
+   */
+  function renderEntryPlan(alert) {
+    if (!el.entryPlan) return;
+    var TP = window.TENKI_TRADE_PLAN;
+    // 模組沒載到就整塊不顯示 —— 不自己退回一份比對邏輯（那就會有兩份）。
+    if (!TP) { el.entryPlan.hidden = true; return; }
+    var plan = TP.read();
+    var out = TP.planReadback(plan, alert ? alert.price : null);
+    if (out.state === 'none') { el.entryPlan.hidden = true; return; }
+
+    el.entryPlan.hidden = false;
+    el.entryPlanHead.textContent = TP.shortDate(plan.date) + ' 計劃';
+    el.entryPlanBody.textContent = '';
+    if (out.state === 'matched') {
+      for (var i = 0; i < out.lines.length; i += 1) {
+        var row = document.createElement('div');
+        row.className = 'ep-line';
+        row.textContent = out.lines[i].note;
+        el.entryPlanBody.appendChild(row);
+      }
+    } else {
+      var absent = document.createElement('div');
+      absent.className = 'ep-absent';
+      // 🔴 這句只說清單上沒有，不說做了會錯。
+      absent.textContent = '這個價位不在這份清單上。';
+      el.entryPlanBody.appendChild(absent);
+    }
+
+    // 管整天的那一段：有就印，不管有沒有命中 —— 它本來就不屬於任何一行。
+    var header = plan.header;
+    if (header && header.note) {
+      el.entryPlanDay.hidden = false;
+      // ⚠️ 這裡**不用** `formatLevel()`，而錨點行用。兩者的出處不同：
+      //    錨點是 TENKI 讀快訊讀出來的數字（我們的格式作主），這一句是**他的
+      //    原文**，附上去的數字就該長得跟他打的一樣。
+      //    實測：`formatLevel(7210)` 在他自己寫著「7210-7215」的句子旁邊印成
+      //    「7,210.00」—— 同一個數字在同一行裡兩種寫法，看起來像另一個價位。
+      el.entryPlanDay.textContent = header.note
+        + (header.cancelPrice === null ? '' : '（收復 ' + String(header.cancelPrice) + ' 解除）');
+    } else {
+      el.entryPlanDay.hidden = true;
+      el.entryPlanDay.textContent = '';
+    }
   }
 
   /** 狀態讀數槽 — 誠實三態，永不假裝有讀數。 */
