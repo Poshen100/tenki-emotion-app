@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#020617" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="TENKI" />
+  <link rel="manifest" href="/app/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/brand/favicon/apple-touch-icon-180.png" />
+  <title>TENKI — 盤前計劃</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    /* 🔴 使用者看得到的圖示走筆畫，不用 emoji（同 decision-alert.html 的同名註解）。 */
+    * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      min-height: 100vh;
+      background: var(--bg-space);
+      color: var(--n-200);
+      font-family: -apple-system, "SF Pro Text", "PingFang TC", "Noto Sans TC", sans-serif;
+      overscroll-behavior-y: none;
+    }
+    .app {
+      max-width: 480px; margin: 0 auto;
+      padding: calc(env(safe-area-inset-top, 0px) + 16px) 16px
+               calc(env(safe-area-inset-bottom, 0px) + 32px);
+    }
+
+    header { padding-bottom: 14px; }
+    .kicker { font-size: 11px; letter-spacing: 0.14em; color: var(--n-500); text-transform: uppercase; }
+    h1 { font-size: 20px; font-weight: 700; margin-top: 4px; }
+    .lede { margin-top: 8px; font-size: 12px; line-height: 1.6; color: var(--n-500); }
+
+    .card {
+      background: var(--glass-bg); border: 1px solid var(--glass-border);
+      border-radius: 14px; padding: 14px; margin-bottom: 12px;
+    }
+    .card h2 {
+      font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase;
+      color: var(--n-500); font-weight: 600; margin-bottom: 10px;
+    }
+    .hint { font-size: 11px; line-height: 1.6; color: var(--n-550); margin-top: 8px; }
+
+    label { display: block; font-size: 11px; color: var(--n-500); margin-bottom: 5px; }
+    input, textarea {
+      width: 100%; background: rgba(255,255,255,0.04);
+      border: 1px solid var(--glass-border); border-radius: 10px;
+      padding: 10px 12px; color: var(--n-100);
+      font-family: inherit; font-size: 14px; line-height: 1.5;
+    }
+    input:focus, textarea:focus { outline: none; border-color: var(--cyan-active); }
+    textarea { resize: vertical; min-height: 56px; }
+    .row2 { display: flex; gap: 10px; }
+    .row2 > * { flex: 1; }
+    .row2 > .narrow { flex: 0 0 110px; }
+    .mono { font-family: var(--mono), ui-monospace, monospace; }
+
+    /* ── 清單 ── */
+    .lines { list-style: none; }
+    .line {
+      display: flex; gap: 10px; align-items: flex-start;
+      padding: 11px 0; border-top: 1px solid var(--glass-border);
+    }
+    .line:first-child { border-top: none; }
+    .line .price {
+      flex: 0 0 62px; font-size: 15px; font-weight: 700; color: var(--n-100);
+      font-family: var(--mono), ui-monospace, monospace;
+    }
+    .line .note { flex: 1; font-size: 13px; line-height: 1.6; color: var(--n-300); word-break: break-word; }
+    .line .del {
+      flex: none; background: none; border: none; color: var(--n-600);
+      font-size: 12px; padding: 2px 6px; cursor: pointer;
+    }
+    /* ⚠️ 同一個價位有兩行是**合法而且預期**的（§7.1）—— 不要去重、不要合併、
+       不要排序。這個記號只是讓他自己看得出那兩行是一對。 */
+    .line.dup .price::after {
+      content: '·'; color: var(--n-600); margin-left: 4px; font-weight: 400;
+    }
+    .empty { font-size: 12px; color: var(--n-550); line-height: 1.6; }
+
+    button.go {
+      width: 100%; padding: 12px; border-radius: 11px; border: 1px solid var(--cyan-active);
+      background: rgba(var(--cyan-active-rgb), 0.12); color: var(--cyan-200);
+      font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+    }
+    button.ghost {
+      width: 100%; padding: 11px; border-radius: 11px;
+      border: 1px solid var(--glass-border); background: none;
+      color: var(--n-400); font-family: inherit; font-size: 13px; cursor: pointer;
+    }
+    .stack > * + * { margin-top: 8px; }
+    .toast {
+      position: fixed; left: 50%; transform: translateX(-50%);
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
+      background: rgba(10,14,24,0.94); border: 1px solid var(--glass-border);
+      border-radius: 10px; padding: 9px 16px; font-size: 12px; color: var(--n-200);
+      opacity: 0; pointer-events: none; transition: opacity .2s;
+    }
+    .toast.on { opacity: 1; }
+    footer { margin-top: 18px; font-size: 11px; line-height: 1.7; color: var(--n-600); }
+    footer a { color: var(--n-450); }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="kicker">Pre-market</div>
+      <h1>盤前計劃</h1>
+      <!-- 🔴 這段是在說明**保存在哪裡**與**會被讀回哪裡**，不是在教他怎麼交易。
+           TENKI 不評價價位、不排序、不建議（CLAUDE.md 第一條硬規則）。 -->
+      <p class="lede">
+        把你今天打算動手的價位，連同你自己寫的那句話打進來。
+        快訊到達那個價位時，決策入口會把<strong>你自己的原文</strong>讀回來。<br />
+        只存在這支手機上，不會上傳。
+      </p>
+    </header>
+
+    <section class="card">
+      <h2>這份計劃是哪一天的</h2>
+      <input id="planDate" type="date" class="mono" aria-label="計劃日期" />
+      <p class="hint">
+        日期只是顯示用的 —— 快訊讀回時會標上它，<strong>不會因為過了午夜就把你的計劃藏起來</strong>。
+        ES 的隔夜盤本來就跨午夜。
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>整天通用的那句話</h2>
+      <label for="headerNote">不屬於任何單一價位、但管一整天的話</label>
+      <textarea id="headerNote" rows="3"
+        placeholder="例：7210-7215 失守，空方持續掌控，直到該平台重新收復。"></textarea>
+      <div style="margin-top:10px">
+        <label for="headerCancel">收復哪個價位就解除（沒有就留空）</label>
+        <input id="headerCancel" type="text" inputmode="decimal" class="mono" placeholder="例：7210" />
+      </div>
+      <p class="hint">每一則快訊都會看到這一段。</p>
+    </section>
+
+    <section class="card">
+      <h2>價位</h2>
+      <ul class="lines" id="lines"></ul>
+      <p class="empty" id="linesEmpty">還沒有任何一行。</p>
+      <div style="margin-top:12px">
+        <div class="row2">
+          <div class="narrow">
+            <label for="newPrice">價位</label>
+            <input id="newPrice" type="text" inputmode="decimal" class="mono" placeholder="7042" />
+          </div>
+          <div>
+            <label for="newNote">你自己的那句話</label>
+            <input id="newNote" type="text" placeholder="破 7031 後同時收復 7031 和 7042" />
+          </div>
+        </div>
+        <div style="margin-top:10px"><button class="go" id="btnAdd">加一行</button></div>
+      </div>
+      <!-- 🔴 這段是這一刀最重要的使用說明：一行 = 一個做法。
+           2026-12-13 的計劃裡 7015 同時是「FBD Re-Test，風險較高」與
+           「跌破後 FBD，可以交易」—— 兩個完全不同的 setup 共用一個數字。 -->
+      <p class="hint">
+        <strong>一行 ＝ 一個做法，不是一個價位。</strong>
+        同一個價位有兩種進法（例如可以直接掛買，也可以等跌破再收復），就寫兩行 ——
+        到時候兩行都會讀回來。
+      </p>
+    </section>
+
+    <div class="stack">
+      <button class="go" id="btnSave">保存</button>
+      <button class="ghost" id="btnClear">清空這份計劃</button>
+    </div>
+
+    <footer>
+      快訊端：<a href="/decision-alert/">/decision-alert/</a> · 紀錄：<a href="/v3/#session">/v3/</a><br />
+      計劃、掃描、判定、結果、紀錄保存全部免費。
+    </footer>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/preview/trade-plan.js?v=tp1"></script>
+  <script>
+  (function () {
+    'use strict';
+    var TP = window.TENKI_TRADE_PLAN;
+    var el = {
+      date: document.getElementById('planDate'),
+      hNote: document.getElementById('headerNote'),
+      hCancel: document.getElementById('headerCancel'),
+      lines: document.getElementById('lines'),
+      empty: document.getElementById('linesEmpty'),
+      price: document.getElementById('newPrice'),
+      note: document.getElementById('newNote'),
+      add: document.getElementById('btnAdd'),
+      save: document.getElementById('btnSave'),
+      clear: document.getElementById('btnClear'),
+      toast: document.getElementById('toast'),
+    };
+
+    // 畫面上的工作副本。保存時才寫進 localStorage。
+    var draft = TP.read() || TP.emptyPlan(TP.todayKey());
+
+    var toastTimer = null;
+    function toast(msg) {
+      el.toast.textContent = msg;
+      el.toast.classList.add('on');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () { el.toast.classList.remove('on'); }, 1900);
+    }
+
+    /**
+     * 讀一個價位輸入。讀不出數字就回 null —— 不替他猜一個。
+     * @param {string} raw
+     * @returns {?number}
+     */
+    function parsePrice(raw) {
+      var t = String(raw == null ? '' : raw).trim();
+      if (t === '') return null;
+      var n = Number(t);
+      return isFinite(n) ? n : null;
+    }
+
+    function renderLines() {
+      el.lines.innerHTML = '';
+      el.empty.hidden = draft.lines.length > 0;
+      // 哪些價位出現超過一次 —— 只是給他一個視覺記號，不改變任何行為。
+      var seen = {};
+      draft.lines.forEach(function (l) { seen[l.price] = (seen[l.price] || 0) + 1; });
+      draft.lines.forEach(function (line) {
+        var li = document.createElement('li');
+        li.className = 'line' + (seen[line.price] > 1 ? ' dup' : '');
+        li.dataset.id = line.id;
+        var p = document.createElement('div');
+        p.className = 'price';
+        p.textContent = String(line.price);
+        var n = document.createElement('div');
+        n.className = 'note';
+        // 🔴 textContent，不是 innerHTML —— 他的原文照顯示，而且不執行。
+        n.textContent = line.note;
+        var d = document.createElement('button');
+        d.className = 'del';
+        d.type = 'button';
+        d.textContent = '刪除';
+        d.setAttribute('aria-label', '刪除 ' + line.price + ' 這一行');
+        d.addEventListener('click', function () {
+          draft.lines = draft.lines.filter(function (x) { return x.id !== line.id; });
+          renderLines();
+        });
+        li.appendChild(p); li.appendChild(n); li.appendChild(d);
+        el.lines.appendChild(li);
+      });
+    }
+
+    function renderAll() {
+      el.date.value = draft.date;
+      el.hNote.value = draft.header ? draft.header.note : '';
+      el.hCancel.value = draft.header && draft.header.cancelPrice !== null
+        ? String(draft.header.cancelPrice) : '';
+      renderLines();
+    }
+
+    /** 把畫面上的表頭欄位收回工作副本。空的 note 就是「沒有表頭」。 */
+    function syncHeader() {
+      var note = el.hNote.value;
+      if (!note || note.trim() === '') { draft.header = null; return; }
+      draft.header = { note: note, cancelPrice: parsePrice(el.hCancel.value) };
+    }
+
+    el.date.addEventListener('change', function () {
+      if (el.date.value) draft.date = el.date.value;
+    });
+
+    el.add.addEventListener('click', function () {
+      var price = parsePrice(el.price.value);
+      var note = el.note.value;
+      if (price === null) { toast('要有一個價位'); el.price.focus(); return; }
+      if (!note || note.trim() === '') { toast('要有一句你自己的話'); el.note.focus(); return; }
+      if (draft.lines.length >= TP.TRADE_PLAN_MAX_LINES) {
+        toast('這份計劃已經有 ' + TP.TRADE_PLAN_MAX_LINES + ' 行了');
+        return;
+      }
+      // ⚠️ 同價位不去重 —— 一行一個做法（§7.1）。
+      draft.lines.push({ id: TP.newLineId(), price: price, note: note });
+      el.price.value = '';
+      el.note.value = '';
+      renderLines();
+      el.price.focus();
+    });
+
+    el.note.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); el.add.click(); }
+    });
+
+    el.save.addEventListener('click', function () {
+      syncHeader();
+      if (el.date.value) draft.date = el.date.value;
+      // 寫不進去就說寫不進去 —— 不假裝成功（同 scan-attempts.js）。
+      toast(TP.save(draft)
+        ? '已保存 ' + draft.lines.length + ' 行'
+        : '這支裝置存不進去，這次沒有保存');
+    });
+
+    el.clear.addEventListener('click', function () {
+      if (!window.confirm('清空這份計劃？已經寫好的行會不見。')) return;
+      draft = TP.emptyPlan(el.date.value || TP.todayKey());
+      renderAll();
+      toast(TP.save(draft) ? '已清空' : '這支裝置存不進去');
+    });
+
+    renderAll();
+  })();
+  </script>
+</body>
+</html>

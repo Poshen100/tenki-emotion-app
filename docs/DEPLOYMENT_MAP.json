@@ -1,5 +1,5 @@
 {
-  "lastUpdated": "2026-11-02",
+  "lastUpdated": "2026-12-14",
   "canonicalHost": "https://tenki-emotion-app.vercel.app",
   "deployments": [
     {
@@ -74,6 +74,14 @@
       "source": "apps/preview/decision-alert.html",
       "purpose": "外部快訊 → 決策入口 demo — 模擬 TradingView 快訊走 delivery policy(zone 閘門/冷卻/聚合) → Decision Entry Panel → 模板建議 → 浮動決策計時條 → 事件鏈 log。規格: docs/TRADINGVIEW-ALERT-SPEC.md",
       "status": "active-dev",
+      "editable": true
+    },
+    {
+      "route": "/plan/",
+      "url": "https://tenki-emotion-app.vercel.app/plan/",
+      "source": "apps/preview/trade-plan.html",
+      "purpose": "盤前計劃清單 —— 他自己打進來的價位與原文（一行＝一個做法，外加一段管整天的表頭）。快訊到達同一個價位時，/decision-alert/ 把原文讀回來。只存本機、整條免費。契約 domain/src/contracts/trade-plan.ts，規格 docs/research/PLAN-BINDING-2026-12.md §8。",
+      "status": "active",
       "editable": true
     },
     {
