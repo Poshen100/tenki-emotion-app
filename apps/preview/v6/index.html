@@ -2064,6 +2064,12 @@ a.lab-wide{text-decoration:none}
 .sd-evt .dot.band-neutral{background:#64748B;box-shadow:0 0 7px rgba(100,116,139,0.6)}
 .sd-evt .dot.band-strain{background:#C2703D;box-shadow:0 0 7px rgba(194,112,61,0.6)}
 .sd-evt .dot.no-reading{background:transparent;border:1.5px dashed rgba(255,255,255,0.5);box-shadow:none}
+/* 軌跡的終點 ＝ 判定本身（founder 2026-12-14）。
+   🔴 **實線**空心環，不是虛線 —— 虛線那顆已經有主人（`.dot.no-reading` ＝
+      「這顆標記沒有讀數」）。兩種節點共用同一個長相，畫面就說不出
+      「這是我標的一刻」與「這是我怎麼收的」的差別。
+   🔴 中性灰。終點不得用顏色說這次判得好不好 —— 跟兩顆判定鍵同一條紅線。 */
+.sd-evt-judgment .dot.no-reading{border-style:solid;border-color:var(--n-500)}
 .sd-evt .state{font-size:11px;color:var(--n-400);letter-spacing:0.02em;flex-shrink:0}
 .sd-evt .state.none{color:var(--n-500)}
 .sd-tp-empty{font-size:12px;color:var(--n-400);line-height:1.6;padding:2px 0}
@@ -7749,6 +7755,52 @@ function tpStateTextV6(ev){
 }
 
 /**
+ * 軌跡的最後一列：判定本身（founder 2026-12-14）。
+ *
+ * 在這之前，「我標了什麼」與「我判了什麼」住在同一頁的兩張卡上 ——
+ * 結果就是**這條軌跡沒有終點**：一串時刻之後，畫面不說它怎麼收的。
+ * 判定接到同一欄的末端，`標記 → 標記 → 判定` 一欄讀得完。
+ *
+ * ⚠️ 這一列是**軌跡的終點**，不是「一定有判定」。被上限收掉、沒有答的那一筆
+ *    終點就是「沒有做出判定」—— 那也是它怎麼收的，照實印。class 名講的是
+ *    位置，不是宣稱有判定存在。
+ *
+ * 🔴 **只並排，不寫句子。** 「你標了條件變了卻進場了」是替他的交易打分，
+ *    跟兩顆判定鍵、跟確認晶片同一條 compliance 紅線。這一列只陳述。
+ * 🔴 **不得給語意色。** 空心中性圓沿用這個檔案既有的語彙
+ *    （`.sd-evt .dot.no-reading` ＝ 虛線空心），讓它跟上面那些實心的標記
+ *    點區分開來，而**不是**靠顏色說它是好是壞。
+ * 🔴 判定文字走 `outcomeTextV6()` —— 跟詳情頁頂端那句**同一個來源**。
+ *    另寫一份就會漂成第二套說法（這個檔案為同一件事付過學費）。
+ * 🔴 時間用 `durationSec`；它是 `null` 時印 `—`。被上限收掉的那一筆刻意
+ *    不寫時長（`elapsed` 量的是「他隔多久才把 App 打開」），所以這裡的
+ *    `—` 是真的「不知道」，不是 0。
+ *
+ * @param {HTMLElement} list `#sdTpList`
+ * @param {Object} rec 這筆紀錄
+ */
+function appendJudgmentRow(list, rec){
+  if(!list || !rec) return;
+  const text = outcomeTextV6(rec.outcomeTag);
+  if(!text) return;                       // 查不到就留白，不編一個看起來像結果的預設值
+  const row = document.createElement('div');
+  row.className = 'sd-evt sd-evt-judgment';
+  const time = document.createElement('div');
+  time.className = 'time';
+  time.textContent = typeof rec.durationSec === 'number' ? fmtClock(rec.durationSec) : '—';
+  const dot = document.createElement('div');
+  dot.className = 'dot no-reading';
+  const type = document.createElement('div');
+  type.className = 'type';
+  const lbl = document.createElement('div');
+  lbl.className = 'tp-label';
+  lbl.textContent = text;
+  type.appendChild(lbl);
+  row.appendChild(time); row.appendChild(dot); row.appendChild(type);
+  list.appendChild(row);
+}
+
+/**
  * 決策軌跡 —— founder 畫的 `——事件節點——事件節點——`。
  * 上半掛在既有的三段軌上（位置＝t/durationSec），下半是逐列清單。
  *
@@ -7774,6 +7826,8 @@ function renderTurningPoints(rec, dur){
       ? '這筆只記了標記數，沒有逐一的節點 —— 它是在節點功能之前跑的。'
       : '這次沒有標記。決策進行中按「標記」，這裡就會畫出你的轉折點。';
     list.appendChild(p);
+    // 一顆標記都沒有，這條軌跡仍然有終點 —— 判定照樣接上。
+    appendJudgmentRow(list, rec);
     return;
   }
 
@@ -7814,6 +7868,7 @@ function renderTurningPoints(rec, dur){
     row.appendChild(time); row.appendChild(dot); row.appendChild(type);
     list.appendChild(row);
   });
+  appendJudgmentRow(list, rec);
 }
 
 /**
