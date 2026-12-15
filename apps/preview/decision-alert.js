@@ -419,6 +419,7 @@
     'entryPing', 'entrySymbol', 'entryCond', 'entryAge', 'entrySource', 'entryAnchor', 'entryChips',
     'entryFlush', 'entryFlushQ', 'entryFlushChips',
     'entryPlan', 'entryPlanHead', 'entryPlanBody', 'entryPlanDay',
+    'entryPrior', 'entryPriorMore', 'entryPriorTime', 'entryPriorWhat',
     'entryNote', 'entryState', 'entryBand', 'entryReadingAge', 'entryRescan', 'entryEvidence',
     'entryDiscLabel', 'entryDiscRate', 'entryStrip', 'entryDiscipline', 'entryCadence', 'entryCost',
     'btnDismiss', 'btnEngage',
@@ -533,6 +534,19 @@
     var d = new Date();
     function pad(n) { return (n < 10 ? '0' : '') + n; }
     return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  }
+
+  /**
+   * 一筆既有紀錄的時刻，印在價位回讀那一行（規格 §9.3）。
+   *
+   * 🔴 時分而已，**不印日期**：滾動窗是 24 小時，所以 `21:14` 不可能指到
+   *    別天的 21:14。⚠️ 哪天窗變寬了，這裡就要跟著印日期 —— 窗與格式是
+   *    同一個決定的兩半。
+   */
+  function levelClock(ms) {
+    var d = new Date(ms);
+    function pad(n) { return (n < 10 ? '0' : '') + n; }
+    return pad(d.getHours()) + ':' + pad(d.getMinutes());
   }
 
   /**
@@ -957,6 +971,7 @@
     el.entryNote.textContent = alert.note || '';
 
     renderEntryPlan(alert);
+    renderEntryPrior(alert);
     renderEntryFlush();
     renderEntryState();
     renderEntryDiscipline(alert);
@@ -1021,6 +1036,51 @@
       el.entryPlanDay.hidden = true;
       el.entryPlanDay.textContent = '';
     }
+  }
+
+  /**
+   * 這條價位他已經做過的決策，讀回最近那一筆（規格 §9.4）。
+   *
+   * 🔴 **逐字走共用模組的 label**（`outcomeView` / `fbdConfirmationLabel`）——
+   *    在這裡自己寫一份字，就會跟判定列與 Session 詳情漂開。
+   * 🔴 **沒答確認就只印判定**，不印「還沒看到」。「他沒告訴我們」與「他說
+   *    還沒看到」是兩件事，而第二句配在一筆進場旁邊就是指控（同 v6 那條
+   *    既有紅線，搜「沒答就整張卡不顯示」）。
+   * 🔴 **只印最近那一筆。** 這個面板是最燙的那一刻，長度本身就是成本；
+   *    更早的那幾筆在 `/v3/` 的清單裡本來就看得到。`…` 只說「還有更早的」。
+   * 🔴 翻不出判定的字就整塊不顯示 —— 不印 tag 的原文，也不印「—」。
+   *
+   * @param {Object} alert 到達中的這則快訊
+   */
+  function renderEntryPrior(alert) {
+    if (!el.entryPrior) return;
+    var prior = OUTCOME.priorDecisionsOnLevel(loadOutcomes(), {
+      symbol: alert ? alert.symbol : null,
+      price: alert ? alert.price : null,
+      nowMs: Date.now(),
+    });
+    if (prior.length === 0) {
+      el.entryPrior.hidden = true;
+      el.entryPriorTime.textContent = '';
+      el.entryPriorWhat.textContent = '';
+      el.entryPriorMore.hidden = true;
+      return;
+    }
+    var rec = prior[prior.length - 1];
+    var view = OUTCOME.outcomeView(rec.outcomeTag);
+    if (!view || !view.text) {
+      el.entryPrior.hidden = true;
+      el.entryPriorTime.textContent = '';
+      el.entryPriorWhat.textContent = '';
+      el.entryPriorMore.hidden = true;
+      return;
+    }
+    var confirmed = OUTCOME.readFbdConfirmation(rec);
+    var label = confirmed === null ? null : OUTCOME.fbdConfirmationLabel(confirmed);
+    el.entryPrior.hidden = false;
+    el.entryPriorMore.hidden = prior.length < 2;
+    el.entryPriorTime.textContent = levelClock(rec.ts);
+    el.entryPriorWhat.textContent = view.text + (label === null ? '' : ' · ' + label);
   }
 
   /** 狀態讀數槽 — 誠實三態，永不假裝有讀數。 */

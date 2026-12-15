@@ -583,6 +583,20 @@
       font-size: 11px; line-height: 1.6; color: var(--n-450);
       margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);
     }
+    /* 🔴 同計劃回讀**一律中性色**，而且理由更強：這一塊讀回的是他自己已經
+       做過的決策。給它任何語意色（紅＝做錯了、綠＝做對了）就是 TENKI 在替
+       那一筆打分，而這一刀的全部價值是它不打分。 */
+    .entry-prior { margin-top: 10px; }
+    .entry-prior[hidden] { display: none; }
+    .epr-line {
+      display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline;
+      font-size: 12px; line-height: 1.6; color: var(--n-300);
+      padding-left: 9px; border-left: 2px solid var(--n-700);
+    }
+    .epr-more { flex: none; color: var(--n-500); }
+    .epr-time { flex: none; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
+    .epr-what { min-width: 0; }
+
     .entry-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
     .entry-chips:empty { display: none; }
     .entry-chip {
@@ -996,6 +1010,38 @@
       <div class="ep-head" id="entryPlanHead"></div>
       <div id="entryPlanBody"></div>
       <div class="ep-day" id="entryPlanDay" hidden></div>
+    </div>
+
+    <!-- 🔴 刀 2（回讀版，規格 `docs/research/PLAN-BINDING-2026-12.md` §9）：
+         他在**這條價位**上已經做過的決策，原封不動讀回來。
+         契約 `domain/src/contracts/prior-level-decisions.ts`。
+
+         Founder 2026-12-15 的賠錢鏈裡，唯一一段完全沒有畫面的是「還沒等到
+         acceptance 先停損，**再次符合後進場，過度交易**」。不是沒有資料 ——
+         `anchorPrice` 從守望那一刀起就在每一筆紀錄上 —— 是從來沒有人讀回來。
+
+         🔴 **擺在計劃回讀之後、刀 1 那一題之前**，是方法論次序：
+            錨點（裸數字）→ 計劃（他寫在那個數字旁的話）→ 這條價位他做過什麼
+            → 刀 1 那一題（gate 0）。前三個都是事實，第四個才是問句。
+         🔴 **零評語字。** 不得出現「又」「再次」「已經」「注意」「小心」
+            這一類字 —— 那是 TENKI 在判他。它只是把他自己的紀錄讀回來。
+            標題也一樣：「這條價位的上一筆」是指路，「你已經又做過一次」是指控。
+         🔴 **`…` 代表「還有更早的」，不是次數。** 不印「第 2 次」「今天第 N 筆」
+            —— 計數是刀 3，而計數會把他自己的紀錄變成計分板。
+         🔴 **不擋「進入決策」**，同刀 1 那一題的既有紅線：TENKI 記錄、不禁止。
+         🔴 它分不出「同一個做法做第二次」（過度交易）與「計劃裡的另一個做法」
+            （照計劃執行），而且**不得假裝分得出來**。一個價位合法地帶兩個做法
+            （`trade-plan.ts`）。他看到自己那一筆就知道是哪一種 —— 那正是
+            這一刀選擇回讀、而不是加一個要審問他才填得出來的欄位的理由。
+         ⚠️ 用三個 span 而不是標點分隔：320px 上 `…`、時刻與那句話要能各自
+            換行，而不是靠一串 `·` 把它們黏成一行然後靜默截斷。 -->
+    <div class="entry-prior" id="entryPrior" hidden>
+      <div class="ep-head">這條價位的上一筆</div>
+      <div class="epr-line">
+        <span class="epr-more" id="entryPriorMore" hidden>…</span>
+        <span class="epr-time" id="entryPriorTime"></span>
+        <span class="epr-what" id="entryPriorWhat"></span>
+      </div>
     </div>
 
     <!-- 🔴 刀 1（前閘）：快訊到達時的那一題（規劃 docs/research/MANCINI-REVIEW-2026-12.md §2）。
