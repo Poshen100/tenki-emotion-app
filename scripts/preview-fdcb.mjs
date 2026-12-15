@@ -131,6 +131,10 @@ async function openV3(height, opts) {
   const options = Object.assign(
     {
       reading: true, width: 390, readingAgeMs: 120e3, query: '', desktop: false,
+      // discipline + lastTemplate：決策紀律模式（結構守望）的兩個前提。
+      // `watchMode()` 要 **開關開** 且 **當前模板是交易者模板**，兩個都要種。
+      // 預設都關／都不種 —— 其餘段落靠這個隔離維持原本的倒數行為。
+      discipline: false, lastTemplate: null,
       // handoff：把快訊交棒信物種進 localStorage（decision-alert.js:1029 那個形狀）。
       // 配 query:'#decision' 就能走完整條「快訊 → /v3/ 自動起跑」的產品路徑 ——
       // 而那正是「Lab 開關」與「這一次怎麼跑」會分岔的唯一一條路。
@@ -155,7 +159,10 @@ async function openV3(height, opts) {
     localStorage.setItem('tenki.v6.templates.v1', JSON.stringify(opts.templates));
     localStorage.removeItem('tenki.alert.outcomes.v1');
     localStorage.removeItem('tenki.v6.tplabels.v1');
-    localStorage.removeItem('tenki.v6.decisionDiscipline.v1');  // 決策紀律模式預設關，測試隔離
+    // 決策紀律模式預設關，測試隔離；要守望的段落自己開。
+    if (opts.discipline) localStorage.setItem('tenki.v6.decisionDiscipline.v1', '1');
+    else localStorage.removeItem('tenki.v6.decisionDiscipline.v1');
+    if (opts.lastTemplate) localStorage.setItem('tenki.v6.lastTemplate.v1', opts.lastTemplate);
     localStorage.removeItem('tenki.v6.activeDecision.v1');
     if (opts.handoff) {
       localStorage.setItem('tenki.v6.handoff.v1', JSON.stringify(
@@ -498,6 +505,159 @@ console.log('\n── Turning Point 節點 ──');
   await page.close();
 }
 
+// ═══════════════ 6b. 判定列開著時的標記（founder 2026-12-14）═══════════════
+// 「標記按下去不知道有什麼作用，只是顯示數字」。
+//
+// 量出來的不是「沒做」，是**做了但被蓋住，而且蓋法會寫假紀錄**：
+// `.tp-picker` 與 `.watch-judge` 的 left / right / bottom / z-index 完全相同，
+// tpPicker 在 DOM 裡排前面 → 判定列蓋在上面。390x740 實測，快選四顆晶片
+// 正中心的 elementFromPoint 回的是 `.wj-btn` —— 憑記憶去點標籤會按到
+// 「成立 · 我進場了」，寫下一筆他沒做過的判定並收掉決策。
+//
+// 🔴 上面第 6 段**早就有**一條 elementFromPoint 遮蔽斷言（「快選晶片沒有被
+//    底座／tab bar 蓋住」），它當時列舉了已知的兩個遮蔽者。判定列是後來才
+//    搬進同一個座標的，而那條斷言從來沒有在判定列開著的狀態下跑過 ——
+//    所以它一路全綠。這一段補的就是那個狀態。
+//
+// 🔴 守的是**不變量**，不是現在的座標：
+//      (i)  判定列開著 → 快選不得 open
+//      (ii) 快選 open  → 它的每一顆晶片都必須按得到自己
+//    兩條合起來把洞封死，而且將來有人把兩個浮層的座標分開時**不會誤紅**。
+console.log('\n── 判定列開著時的標記（守望）──');
+{
+  const page = await openV3(740, { discipline: true, lastTemplate: 'MANCINI_FBD' });
+  await page.evaluate(() => { window.nextState(); window.nextState(); });
+  await page.waitForTimeout(1200);
+  check('🔴 前提：這一筆真的是守望（否則整段守的是倒數模板）',
+    await page.evaluate(() => typeof sess !== 'undefined' && !!sess && !!sess.watch), true);
+  check('前提：判定列一開始是關著的',
+    await page.evaluate(() => document.getElementById('watchJudge').classList.contains('open')), false);
+
+  /** 快選每一顆晶片的 elementFromPoint 是不是自己。 */
+  const chipHits = (p) => p.evaluate(() => {
+    const el = document.getElementById('tpPicker');
+    return [...el.querySelectorAll('.tp-chip')].map((c) => {
+      const b = c.getBoundingClientRect();
+      const top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      return top === c ? 'self' : 'other:' + (top ? (top.id || top.className) : 'nothing');
+    });
+  });
+
+  // ── (A) 判定列關著：快選照舊滑出來，而且每一顆晶片都按得到 ──
+  await page.evaluate(() => window.logEvent());
+  await page.waitForTimeout(400);
+  const closed = await page.evaluate(() => ({
+    pickerOpen: document.getElementById('tpPicker').classList.contains('open'),
+    marksHidden: document.getElementById('wjMarks').hidden,
+  }));
+  check('判定列關著 → 快選照舊滑出來（快路徑逐位元組不變）', closed.pickerOpen, true);
+  const hitsClosed = await chipHits(page);
+  checkTruthy('前提：快選真的有晶片可量', hitsClosed.length >= 3);
+  check('🔴 不變量：快選 open 時，每一顆晶片都按得到自己',
+    hitsClosed.filter((h) => h !== 'self'), []);
+
+  // ── (B) 判定列開著：不得再開快選 ──
+  await page.evaluate(() => { window.closeTpPicker(); window.nextState(); });
+  await page.waitForTimeout(450);
+  check('前提：判定列打開了',
+    await page.evaluate(() => document.getElementById('watchJudge').classList.contains('open')), true);
+  await page.evaluate(() => window.logEvent());
+  await page.waitForTimeout(400);
+  const open = await page.evaluate(() => ({
+    pickerOpen: document.getElementById('tpPicker').classList.contains('open'),
+    judgeOpen: document.getElementById('watchJudge').classList.contains('open'),
+    pendingNull: typeof pendingTp === 'undefined' || pendingTp === null,
+    marks: sess.marks,
+    seg: document.getElementById('fdcbSeg').textContent,
+  }));
+  check('🔴 判定列開著 → 快選不得 open（那四顆標籤底下是判定鍵）', open.pickerOpen, false);
+  check('🔴 兩個浮層不得同時 open', [open.pickerOpen, open.judgeOpen], [false, true]);
+  check('🔴 沒有可見的快選就不留 pendingTp（不替下一次準備好貼錯對象）', open.pendingNull, true);
+  check('這一下仍然落地（標記照樣 +1）', open.marks, 2);
+  checkTruthy('段標籤照樣回報記在第幾分幾秒', /^已標記 2 · \d{2}:\d{2}$/.test(open.seg));
+
+  // ── (C) 回讀列：按下去看得到東西，就在他正在看的那個位置 ──
+  const row = await page.evaluate(() => {
+    const r = document.getElementById('wjMarks');
+    const v = document.getElementById('wjMarksV');
+    const jb = document.getElementById('watchJudge').getBoundingClientRect();
+    const rb = r.getBoundingClientRect();
+    return {
+      hidden: r.hidden, text: v.textContent,
+      k: r.querySelector('.wm-k').textContent,
+      colorV: getComputedStyle(v).color,
+      truncated: v.clientWidth > 0 && v.scrollWidth > v.clientWidth,
+      insideJudge: rb.top >= jb.top - 0.5 && rb.bottom <= jb.bottom + 0.5,
+    };
+  });
+  check('按下去判定列的回讀列就長出來', row.hidden, false);
+  check('它住在判定列裡（不是第三個浮層）', row.insideJudge, true);
+  check('有可見的抬頭，不是一串沒頭沒尾的時間', row.k, '標記');
+  checkTruthy('兩顆標記都印出來了', (row.text.match(/\d{2}:\d{2}/g) || []).length === 2);
+  check('沒有被截斷', row.truncated, false);
+  // 🔴 中性灰：這一列是他自己寫下的觀察，不是結果，更不是對這次決策的評價。
+  //    用通道離散度量 —— 中性色的 R/G/B 彼此接近，語意色不會。
+  const spread = await page.evaluate(() => {
+    const c = getComputedStyle(document.getElementById('wjMarksV')).color;
+    const n = c.match(/\d+/g).slice(0, 3).map(Number);
+    return Math.max(...n) - Math.min(...n);
+  });
+  checkTruthy('🔴 回讀列是中性色（不得替他的交易打分）· 通道離散 ' + spread, spread <= 40);
+
+  // ── (D) 零標記 → 整列不存在（不印「0 個標記」）──
+  const zero = await page.evaluate(() => {
+    sess.events = []; sess.marks = 0;
+    window.renderWatchMarks();
+    const r = document.getElementById('wjMarks');
+    return { hidden: r.hidden, text: document.getElementById('wjMarksV').textContent };
+  });
+  check('🔴 一顆標記都沒有 → 整列不存在，不印「0 個標記」', [zero.hidden, zero.text], [true, '']);
+  await page.close();
+}
+
+// ═══════════════ 6c. 回讀列的最壞形：最窄的機器 + 最長的標籤 ═══════════════
+// 🔴 「最多四格」這個常數**自己守不住**：390px 下最壞形是 321px 塞進 321px，
+//    剛好；320px 下同一串溢出，而 `text-overflow` 從右邊吃 —— 吃掉的正是
+//    **最新**那一顆（判定那一刻最要緊的事），而畫面看起來完全正常。
+//    PLAYBOOK：上限／門檻類的斷言要用最壞形，不是「一般」fixture。
+console.log('\n── 回讀列的最壞形（320px / 最長標籤）──');
+for (const W of [390, 320]) {
+  const page = await openV3(740, { width: W, discipline: true, lastTemplate: 'MANCINI_FBD' });
+  await page.evaluate(() => { window.nextState(); window.nextState(); });
+  await page.waitForTimeout(1200);
+  const r = await page.evaluate(() => {
+    // MANCINI_FBD 四個標籤裡最長的那幾個，六顆不同時間（> 上限，一定要截）
+    sess.events = [62, 185, 402, 733, 980, 1255].map((t, i) => ({
+      t, type: 'mark', phase: null,
+      labelId: 'X' + i, label: ['等到了', '條件變了', '想提前動', '先不動', '條件變了', '想提前動'][i],
+    }));
+    sess.marks = sess.events.length;
+    window.nextState();                      // 打開判定列（會重畫回讀列）
+    const v = document.getElementById('wjMarksV');
+    const last = fmtClock(sess.events[sess.events.length - 1].t);
+    return {
+      text: v.textContent,
+      truncated: v.scrollWidth > v.clientWidth,
+      hasNewest: v.textContent.indexOf(last) >= 0,
+      startsWithEllipsis: v.textContent.indexOf('…') === 0,
+      lines: document.getElementById('wjMarks').getClientRects().length,
+      overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    };
+  });
+  // ⚠️ 這兩條**都要有**，而且只有第一條守得住截斷。反向驗證（拿掉那個
+  //    量到放得下為止的迴圈）：`truncated` 兩個寬度都紅，而 `hasNewest`
+  //    **照樣綠** —— 最新那一顆還在 `textContent` 裡，只是被 CSS 切掉了。
+  //    本檔 §6 已記過同一條：ellipsis 的元素要量 `scrollWidth <= clientWidth`，
+  //    抓文字的斷言看不見「有東西被藏起來」。
+  check(W + 'px：放不下就自己少印幾格，不得截斷', r.truncated, false);
+  check(W + 'px：🔴 最新那一顆一定在（截斷只能從最舊那端吃）', r.hasNewest, true);
+  check(W + 'px：前面有 `…` 說明還有更早的', r.startsWithEllipsis, true);
+  check(W + 'px：仍然是單行', r.lines, 1);
+  check(W + 'px：沒有橫向溢出', r.overflowX, false);
+  console.log('   ' + W + 'px 實際印出：' + r.text);
+  await page.close();
+}
+
 // ═══════════════ 7. 沒有讀數時不得假裝量到 ═══════════════
 console.log('\n── 無讀數的誠實 ──');
 {
@@ -550,7 +710,26 @@ console.log('\n── 決策軌跡（Session Detail）──');
     nodes: [...document.querySelectorAll('.sd-tp-node')].map((n) => ({
       cls: n.className.replace('sd-tp-node ', ''), left: Math.round(parseFloat(n.style.left)),
     })),
-    rows: [...document.querySelectorAll('#sdTpList .sd-evt')].length,
+    // 🔴 標記列與終點列要分開數。合在一起數的話，「軌跡多了一個終點」與
+    //    「多畫了一顆標記」會是同一個數字 —— 而那兩件事完全不同。
+    rows: [...document.querySelectorAll('#sdTpList .sd-evt:not(.sd-evt-judgment)')].length,
+    judgment: (() => {
+      const all = [...document.querySelectorAll('#sdTpList .sd-evt')];
+      const j = document.querySelector('#sdTpList .sd-evt-judgment');
+      if (!j) return null;
+      const d = j.querySelector('.dot');
+      const cs = getComputedStyle(d);
+      return {
+        isLast: all[all.length - 1] === j,
+        time: j.querySelector('.time').textContent,
+        text: j.querySelector('.tp-label').textContent,
+        borderStyle: cs.borderStyle,
+        // 中性：R/G/B 彼此接近。語意色（cyan / 燒橙 / 綠 / 金）不會。
+        spread: (() => { const n = cs.borderColor.match(/\d+/g).slice(0, 3).map(Number);
+          return Math.max(...n) - Math.min(...n); })(),
+        connectorAfter: getComputedStyle(d, '::after').display,
+      };
+    })(),
     // 卡片不得把最後一列裁掉（.sd-body 是 flex column，子項預設會被壓扁）
     clipped: (() => {
       const card = document.querySelector('.sd-tp-card');
@@ -565,7 +744,23 @@ console.log('\n── 決策軌跡（Session Detail）──');
   check('節點位置對應 t / durationSec', detail.nodes.map((n) => n.left), [10, 50, 95]);
   check('節點顏色吃帶位，沒讀數的是空心',
     detail.nodes.map((n) => n.cls), ['band-clear', 'no-reading', 'band-strain']);
-  check('逐列軌跡有 3 列', detail.rows, 3);
+  check('逐列軌跡有 3 列標記', detail.rows, 3);
+  // ── 軌跡的終點：判定本身（founder 2026-12-15）──
+  // 在這之前「我標了什麼」與「我判了什麼」住在同一頁的兩張卡上，
+  // 於是這條軌跡**沒有終點**：一串時刻之後，畫面不說它怎麼收的。
+  checkTruthy('🔴 軌跡有終點（最後一列是判定本身）', detail.judgment && detail.judgment.isLast);
+  check('終點的時間是 durationSec（180s）', detail.judgment && detail.judgment.time, '03:00');
+  check('終點那句走 outcomeTextV6，跟詳情頁頂端同一個來源',
+    detail.judgment && detail.judgment.text,
+    await page.evaluate(() => window.TENKI_OUTCOME.outcomeView('timed_out').text));
+  // 🔴 實線空心環：虛線那顆已經有主人（`.dot.no-reading` ＝ 這顆標記沒有讀數）。
+  //    共用同一個長相，畫面就說不出「我標的一刻」與「我怎麼收的」的差別。
+  check('終點是實線環，不跟「沒讀數的標記」撞長相',
+    detail.judgment && detail.judgment.borderStyle, 'solid');
+  checkTruthy('🔴 終點不得吃語意色 · 通道離散 ' + (detail.judgment || {}).spread,
+    detail.judgment && detail.judgment.spread <= 40);
+  check('終點之後不再有連接線（它是最後一列）',
+    detail.judgment && detail.judgment.connectorAfter, 'none');
   check('🔴 卡片不得把最後一列裁掉（flex-shrink 壓扁 + overflow:hidden）', detail.clipped, false);
   checkTruthy('沒讀數的那一列直說「無讀數」', detail.states.some((x) => x === '無讀數'));
   checkTruthy('有讀數的那一列報得出帶位＋信心＋多久', /Clear · 信心高 · .+/.test(detail.states[0]));
@@ -578,9 +773,13 @@ console.log('\n── 決策軌跡（Session Detail）──');
   const legacy = await page.evaluate(() => ({
     count: document.getElementById('sdTpCount').textContent,
     text: document.getElementById('sdTpList').textContent,
+    judgmentText: (document.querySelector('#sdTpList .sd-evt-judgment .tp-label') || {}).textContent,
   }));
   check('🔴 舊紀錄報的是它真的有的 3 個標記，不是 0', legacy.count, '3 個標記');
   check('舊紀錄不得出現「0 個」這種否定', /0 個/.test(legacy.text), false);
+  // 沒有逐一節點的舊紀錄，軌跡照樣要有終點 —— 它怎麼收的是獨立於有沒有標記的事實。
+  check('舊紀錄也接得上終點', legacy.judgmentText,
+    await page.evaluate(() => window.TENKI_OUTCOME.outcomeView('stayed_disciplined').text));
   await page.close();
 }
 

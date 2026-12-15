@@ -2064,6 +2064,12 @@ a.lab-wide{text-decoration:none}
 .sd-evt .dot.band-neutral{background:#64748B;box-shadow:0 0 7px rgba(100,116,139,0.6)}
 .sd-evt .dot.band-strain{background:#C2703D;box-shadow:0 0 7px rgba(194,112,61,0.6)}
 .sd-evt .dot.no-reading{background:transparent;border:1.5px dashed rgba(255,255,255,0.5);box-shadow:none}
+/* 軌跡的終點 ＝ 判定本身（founder 2026-12-14）。
+   🔴 **實線**空心環，不是虛線 —— 虛線那顆已經有主人（`.dot.no-reading` ＝
+      「這顆標記沒有讀數」）。兩種節點共用同一個長相，畫面就說不出
+      「這是我標的一刻」與「這是我怎麼收的」的差別。
+   🔴 中性灰。終點不得用顏色說這次判得好不好 —— 跟兩顆判定鍵同一條紅線。 */
+.sd-evt-judgment .dot.no-reading{border-style:solid;border-color:var(--n-500)}
 .sd-evt .state{font-size:11px;color:var(--n-400);letter-spacing:0.02em;flex-shrink:0}
 .sd-evt .state.none{color:var(--n-500)}
 .sd-tp-empty{font-size:12px;color:var(--n-400);line-height:1.6;padding:2px 0}
@@ -2309,6 +2315,23 @@ a.lab-wide{text-decoration:none}
   transition:opacity 0.3s var(--ease-calm), transform 0.3s var(--ease-calm), visibility 0s 0.3s;
 }
 .watch-judge.open{opacity:1;visibility:visible;transform:translateY(0);transition-delay:0s}
+/* 🔴 上緣的淡出帶（founder 2026-12-14 的截圖：判定列把 Coaching 卡攔腰切在
+   半行字上；我自己那張是 Cardiac 卡，切在「Heart Rate · 心率」那一行）。
+   不透明底板解決的是「字壓在字上」，解決不了「字被一刀切斷」——
+   後者看起來就是壞掉。
+   🔴 做法是**往上長一段漸層**，不是把內容往上推：`.snap` 的剩餘空間是置中的
+      （為了修 2026-09-08「計時器上方有一些空間是空白的」那一條），
+      改它的 padding 只會讓差額對半分、卡片還是可能被切，而且會把一個
+      調過兩次的版面重新推一遍。淡出帶不動任何人的幾何。
+   ⚠️ `transparent` 這一端故意不寫死 `--n-900` 的字面值：現行引擎的漸層都用
+      premultiplied alpha 內插，不會有舊版那種灰霧。
+   ⚠️ `pointer-events:none` —— 它只是視覺，底下的卡片照樣按得到。
+   ⚠️ visibility 由 `.watch-judge` 繼承，所以判定列收起來時它自己也不見。 */
+.watch-judge::before{
+  content:'';position:absolute;left:0;right:0;bottom:100%;height:26px;
+  background:linear-gradient(to top, var(--n-900), transparent);
+  pointer-events:none;
+}
 .wj-btn{
   flex:1;min-width:0;padding:11px 8px;
   border-radius:12px;border:1px solid rgba(255,255,255,0.14);
@@ -2336,6 +2359,24 @@ a.lab-wide{text-decoration:none}
       做對的樣子。染一顆警告色就是替他打分，與上面兩顆判定鍵同一條紅線。
    ⚠️ 有可見的問句，不是三顆沒頭沒尾的晶片 —— 同一個檔案為那件事付過學費
       （fdcb 的「不知道它右側的點點按的數字代表什麼意思」，founder 2026-08-12）。*/
+/* ── 等待期間的標記回讀（founder 2026-12-14「按下去不知道有什麼作用」）──
+   標記以前只有生產端沒有消費端：按下去存進 sess.events，然後在這次決策裡
+   再也不出現（底座那顆點在 30 分鐘的尺上是 5px，00:19 離左緣 1%，讀不到）。
+   真正的消費端只有一個，就在同一個畫面上 —— **按下判定鍵的那一刻**。
+   🔴 中性灰，**不得給任何語意色**。這一列是他自己寫下的觀察，不是結果，
+      更不是對這次決策的評價（同兩顆判定鍵的那條 compliance 紅線）。
+   ⚠️ 只並排、不寫句子。「你標了條件變了卻進場了」是替他的交易打分。
+   ⚠️ 超出時由 `wm-v` 的 ellipsis 收尾，而渲染端只給**最後幾顆**並在前面放
+      一個 `…` —— 截斷必須吃掉最舊的那幾顆，不是最新的那幾顆。 */
+.wj-marks{
+  flex:0 0 100%;text-align:center;
+  font-size:11px;line-height:1.5;
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;overflow:hidden;
+  display:flex;gap:6px;justify-content:center;align-items:baseline;min-width:0;
+}
+.wj-marks .wm-k{flex:none;color:var(--n-600);letter-spacing:0.08em}
+.wj-marks .wm-v{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--n-400)}
 .wj-confirm-q{
   flex:0 0 100%;text-align:center;
   font-size:11px;letter-spacing:0.04em;color:var(--n-400);
@@ -3877,6 +3918,13 @@ a.lab-wide{text-decoration:none}
          擺在判定列裡是刻意的 —— 它正好在「要做判定」的那一刻才被需要，
          而底座只有 44/58px，沒有它的位置。 -->
     <div class="wj-anchor" id="wjAnchor" hidden></div>
+    <!-- 等待期間標記下來的那幾刻。擺在錨點與確認之間是刻意的 ——
+         由上到下就是時間順序：哪個價位 → 等的時候我看到什麼 → 我看到哪種確認 → 判定。
+         🔴 一顆標記都沒有就**整列不存在**（不印「0 個標記」）——
+            同一個檔案已經為這條規則付過學費（搜「沒答就整張卡不顯示」）。
+         🔴 唯讀。它是提醒，不是控制項：判定那一刻不該再多一個可以按壞的東西。 -->
+    <div class="wj-marks" id="wjMarks" hidden
+         ><span class="wm-k">標記</span><span class="wm-v" id="wjMarksV"></span></div>
     <!-- 進場前的確認（§7 step 3）。以前這一格不存在 —— 快訊在 step 2 響，
          判定列只問 step 4，中間那道閘整個不在畫面上。
          🔴 **它不擋判定。** 兩顆判定鍵永遠按得下去：TENKI 不看價格，
@@ -6017,6 +6065,71 @@ function renderWatchAnchor(){
 }
 
 /**
+ * 判定列上最多印幾顆標記（**上限**，真正印幾顆是量出來的）。
+ *
+ * 🔴 這個數字自己不保證放得下。390px 實測最壞形（四格、最長的那幾個標籤）是
+ *    321px 塞進 321px —— **剛好**。而 320px 下同一串就溢出，`text-overflow`
+ *    從右邊吃，吃掉的正是**最新**的那一顆：判定那一刻最要緊的事被截掉，
+ *    而畫面看起來完全正常。
+ *    所以渲染端印完要**量**，放不下就再砍掉最舊的一格，直到真的放得下。
+ *    自訂標籤的長度不在我們手上，光靠一個常數本來就守不住。
+ *    （PLAYBOOK：上限／門檻類的斷言要用最壞形，不是「一般」fixture。）
+ */
+const WATCH_MARKS_SHOWN = 4;
+
+/**
+ * 判定列上的標記回讀（founder 2026-12-14）。
+ *
+ * 標記在這之前是一個**只有生產端、沒有消費端**的欄位：按下去存進
+ * `sess.events`、寫進紀錄、在 Session 詳情的決策軌跡裡一顆一列 ——
+ * 但在**這次決策進行中**，它只換來計數 +1、1.6 秒的閃字，以及
+ * 30 分鐘尺上一顆 5px 的點。founder 實走的結論就是「只是顯示數字」。
+ *
+ * 🔴 沒有標記 → 整列 `hidden`，不是印「0 個標記」。
+ *    「他沒標」與「他標了 0 個」在畫面上必須長得不一樣
+ *    （同「沒答就整張卡不顯示」那條既有規則）。
+ * 🔴 沒有標籤的節點**只印時間**，不補 `—`。那一顆是合法的純時間點，
+ *    不是「不知道」—— 這個檔案裡 `—` 的意思是後者。
+ * 🔴 標籤可能是使用者自訂的字串 → 一律 `textContent`，不碰 innerHTML。
+ */
+function renderWatchMarks(){
+  const row = document.getElementById('wjMarks');
+  const val = document.getElementById('wjMarksV');
+  if(!row || !val) return;
+  const evts = (sess && Array.isArray(sess.events)) ? sess.events : [];
+  if(!(sess && sess.watch) || evts.length === 0){ val.textContent = ''; row.hidden = true; return; }
+  // 🔴 同一秒、同一個標籤的節點要併成一格 —— founder 實走就是「一下子從 1 按到 5」，
+  //    五顆全部落在 t=1。不併的話這一列會印五個一模一樣的 `00:01`，
+  //    而且把**更早、真的不一樣**的那幾顆擠出畫面。
+  //    `renderLiveNodes()` 早就為同一件事併過（它併 t + band），這裡沿用那個做法，
+  //    只是併的鍵換成 t + label —— 這一列講的是標籤，不是帶位。
+  const groups = [];
+  evts.forEach((ev) => {
+    const last = groups[groups.length - 1];
+    const label = ev.label || null;
+    if(last && last.t === ev.t && last.label === label) last.n += 1;
+    else groups.push({ t: ev.t, label, n: 1 });
+  });
+  const paint = (count) => {
+    const take = groups.slice(-count);
+    const parts = take.map((g) =>
+      fmtClock(g.t) + (g.label ? ' ' + g.label : '') + (g.n > 1 ? ' ×' + g.n : ''));
+    // `…` 說的是「前面還有，只是這裡放不下」—— 它在最舊那一端，截斷也從那一端。
+    if(groups.length > take.length) parts.unshift('…');
+    val.textContent = parts.join(' · ');
+  };
+  row.hidden = false;
+  let count = Math.min(WATCH_MARKS_SHOWN, groups.length);
+  paint(count);
+  // 🔴 量到真的放得下為止。`clientWidth === 0` ＝ 這一列還沒有版面可量
+  //    （判定列關著時仍有幾何，但保險起見不在量不到的時候瞎砍）—— 那就維持上限。
+  while(count > 1 && val.clientWidth > 0 && val.scrollWidth > val.clientWidth){
+    count -= 1;
+    paint(count);
+  }
+}
+
+/**
  * 判定列上的確認那一列（方法論 §7 step 3）。
  *
  * 只有守望模式有這一題 —— 倒數模式沒有 FBD 可言，而 PLAYBOOK 記過
@@ -6071,6 +6184,7 @@ function watchJudgeOpen(){
 function openWatchJudge(){
   if(!(sess && sess.watch)) return;
   renderWatchAnchor();  // 每次打開都重畫 —— 上一筆決策的價位不得留在畫面上
+  renderWatchMarks();   // 同一個理由：上一筆的標記不得留在畫面上
   renderWatchConfirm(); // 同一個理由：上一筆選到的確認不得留在畫面上
   renderCeilingQ();     // 同一個理由：上一筆的「上限到了」不得留在畫面上
   document.getElementById('watchJudge').classList.add('open');
@@ -6889,13 +7003,25 @@ function logEvent(){
   sess.events.push(node);
   sess.marks = sess.events.length;             // marks 一律由節點數導出，不再各算各的
   syncActiveDecision();                        // 標記要活得過「App 被清出記憶體」
-  pendingTp = node;
   markFlashUntil = Date.now() + MARK_FLASH_MS;
   renderMarks();
   renderLiveNodes();
+  renderWatchMarks();                          // 判定列開著的話，回讀列立刻多這一筆
   // 段標籤借用 1.6 秒回報「剛剛那一下記在第幾分幾秒」。
   // 舊版按下去只有一顆點亮起來，沒有任何一個字告訴你那代表什麼。
   document.getElementById('fdcbSeg').textContent = '已標記 ' + sess.marks + ' · ' + fmtClock(elapsed);
+  // 🔴 **判定列開著就不開快選。**
+  //    `.tp-picker` 與 `.watch-judge` 的 left / right / bottom / z-index **完全相同**，
+  //    而 tpPicker 在 DOM 裡排在前面 —— 同層時後者蓋前者。390x740 實測：
+  //    快選四顆標籤的正中心 `elementFromPoint` 回的是 `.wj-btn wj-in` / `.wj-btn wj-out`。
+  //    也就是說，憑記憶去點標籤該在的位置，按到的是「成立 · 我進場了」——
+  //    **會寫下一筆他沒做過的判定並把這次決策收掉**。不是版面瑕疵，是假紀錄的來源。
+  //    這一下仍然是一顆合法的純時間點（不選標籤的節點本來就合法），
+  //    而它立刻出現在判定列的回讀列上 —— 回報發生在他正在看的那個位置。
+  // 🔴 `pendingTp` 一併清掉：沒有可見的快選，就不該留下一個「等著被貼標籤」的節點。
+  //    留著它等於替下一次的某條路徑準備好貼錯對象。
+  if(watchJudgeOpen()){ pendingTp = null; return; }
+  pendingTp = node;
   openTpPicker();
 }
 
@@ -7630,6 +7756,52 @@ function tpStateTextV6(ev){
 }
 
 /**
+ * 軌跡的最後一列：判定本身（founder 2026-12-14）。
+ *
+ * 在這之前，「我標了什麼」與「我判了什麼」住在同一頁的兩張卡上 ——
+ * 結果就是**這條軌跡沒有終點**：一串時刻之後，畫面不說它怎麼收的。
+ * 判定接到同一欄的末端，`標記 → 標記 → 判定` 一欄讀得完。
+ *
+ * ⚠️ 這一列是**軌跡的終點**，不是「一定有判定」。被上限收掉、沒有答的那一筆
+ *    終點就是「沒有做出判定」—— 那也是它怎麼收的，照實印。class 名講的是
+ *    位置，不是宣稱有判定存在。
+ *
+ * 🔴 **只並排，不寫句子。** 「你標了條件變了卻進場了」是替他的交易打分，
+ *    跟兩顆判定鍵、跟確認晶片同一條 compliance 紅線。這一列只陳述。
+ * 🔴 **不得給語意色。** 空心中性圓沿用這個檔案既有的語彙
+ *    （`.sd-evt .dot.no-reading` ＝ 虛線空心），讓它跟上面那些實心的標記
+ *    點區分開來，而**不是**靠顏色說它是好是壞。
+ * 🔴 判定文字走 `outcomeTextV6()` —— 跟詳情頁頂端那句**同一個來源**。
+ *    另寫一份就會漂成第二套說法（這個檔案為同一件事付過學費）。
+ * 🔴 時間用 `durationSec`；它是 `null` 時印 `—`。被上限收掉的那一筆刻意
+ *    不寫時長（`elapsed` 量的是「他隔多久才把 App 打開」），所以這裡的
+ *    `—` 是真的「不知道」，不是 0。
+ *
+ * @param {HTMLElement} list `#sdTpList`
+ * @param {Object} rec 這筆紀錄
+ */
+function appendJudgmentRow(list, rec){
+  if(!list || !rec) return;
+  const text = outcomeTextV6(rec.outcomeTag);
+  if(!text) return;                       // 查不到就留白，不編一個看起來像結果的預設值
+  const row = document.createElement('div');
+  row.className = 'sd-evt sd-evt-judgment';
+  const time = document.createElement('div');
+  time.className = 'time';
+  time.textContent = typeof rec.durationSec === 'number' ? fmtClock(rec.durationSec) : '—';
+  const dot = document.createElement('div');
+  dot.className = 'dot no-reading';
+  const type = document.createElement('div');
+  type.className = 'type';
+  const lbl = document.createElement('div');
+  lbl.className = 'tp-label';
+  lbl.textContent = text;
+  type.appendChild(lbl);
+  row.appendChild(time); row.appendChild(dot); row.appendChild(type);
+  list.appendChild(row);
+}
+
+/**
  * 決策軌跡 —— founder 畫的 `——事件節點——事件節點——`。
  * 上半掛在既有的三段軌上（位置＝t/durationSec），下半是逐列清單。
  *
@@ -7655,6 +7827,8 @@ function renderTurningPoints(rec, dur){
       ? '這筆只記了標記數，沒有逐一的節點 —— 它是在節點功能之前跑的。'
       : '這次沒有標記。決策進行中按「標記」，這裡就會畫出你的轉折點。';
     list.appendChild(p);
+    // 一顆標記都沒有，這條軌跡仍然有終點 —— 判定照樣接上。
+    appendJudgmentRow(list, rec);
     return;
   }
 
@@ -7695,6 +7869,7 @@ function renderTurningPoints(rec, dur){
     row.appendChild(time); row.appendChild(dot); row.appendChild(type);
     list.appendChild(row);
   });
+  appendJudgmentRow(list, rec);
 }
 
 /**
