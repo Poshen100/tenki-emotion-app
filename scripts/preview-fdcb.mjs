@@ -710,7 +710,26 @@ console.log('\n── 決策軌跡（Session Detail）──');
     nodes: [...document.querySelectorAll('.sd-tp-node')].map((n) => ({
       cls: n.className.replace('sd-tp-node ', ''), left: Math.round(parseFloat(n.style.left)),
     })),
-    rows: [...document.querySelectorAll('#sdTpList .sd-evt')].length,
+    // 🔴 標記列與終點列要分開數。合在一起數的話，「軌跡多了一個終點」與
+    //    「多畫了一顆標記」會是同一個數字 —— 而那兩件事完全不同。
+    rows: [...document.querySelectorAll('#sdTpList .sd-evt:not(.sd-evt-judgment)')].length,
+    judgment: (() => {
+      const all = [...document.querySelectorAll('#sdTpList .sd-evt')];
+      const j = document.querySelector('#sdTpList .sd-evt-judgment');
+      if (!j) return null;
+      const d = j.querySelector('.dot');
+      const cs = getComputedStyle(d);
+      return {
+        isLast: all[all.length - 1] === j,
+        time: j.querySelector('.time').textContent,
+        text: j.querySelector('.tp-label').textContent,
+        borderStyle: cs.borderStyle,
+        // 中性：R/G/B 彼此接近。語意色（cyan / 燒橙 / 綠 / 金）不會。
+        spread: (() => { const n = cs.borderColor.match(/\d+/g).slice(0, 3).map(Number);
+          return Math.max(...n) - Math.min(...n); })(),
+        connectorAfter: getComputedStyle(d, '::after').display,
+      };
+    })(),
     // 卡片不得把最後一列裁掉（.sd-body 是 flex column，子項預設會被壓扁）
     clipped: (() => {
       const card = document.querySelector('.sd-tp-card');
@@ -725,7 +744,23 @@ console.log('\n── 決策軌跡（Session Detail）──');
   check('節點位置對應 t / durationSec', detail.nodes.map((n) => n.left), [10, 50, 95]);
   check('節點顏色吃帶位，沒讀數的是空心',
     detail.nodes.map((n) => n.cls), ['band-clear', 'no-reading', 'band-strain']);
-  check('逐列軌跡有 3 列', detail.rows, 3);
+  check('逐列軌跡有 3 列標記', detail.rows, 3);
+  // ── 軌跡的終點：判定本身（founder 2026-12-15）──
+  // 在這之前「我標了什麼」與「我判了什麼」住在同一頁的兩張卡上，
+  // 於是這條軌跡**沒有終點**：一串時刻之後，畫面不說它怎麼收的。
+  checkTruthy('🔴 軌跡有終點（最後一列是判定本身）', detail.judgment && detail.judgment.isLast);
+  check('終點的時間是 durationSec（180s）', detail.judgment && detail.judgment.time, '03:00');
+  check('終點那句走 outcomeTextV6，跟詳情頁頂端同一個來源',
+    detail.judgment && detail.judgment.text,
+    await page.evaluate(() => window.TENKI_OUTCOME.outcomeView('timed_out').text));
+  // 🔴 實線空心環：虛線那顆已經有主人（`.dot.no-reading` ＝ 這顆標記沒有讀數）。
+  //    共用同一個長相，畫面就說不出「我標的一刻」與「我怎麼收的」的差別。
+  check('終點是實線環，不跟「沒讀數的標記」撞長相',
+    detail.judgment && detail.judgment.borderStyle, 'solid');
+  checkTruthy('🔴 終點不得吃語意色 · 通道離散 ' + (detail.judgment || {}).spread,
+    detail.judgment && detail.judgment.spread <= 40);
+  check('終點之後不再有連接線（它是最後一列）',
+    detail.judgment && detail.judgment.connectorAfter, 'none');
   check('🔴 卡片不得把最後一列裁掉（flex-shrink 壓扁 + overflow:hidden）', detail.clipped, false);
   checkTruthy('沒讀數的那一列直說「無讀數」', detail.states.some((x) => x === '無讀數'));
   checkTruthy('有讀數的那一列報得出帶位＋信心＋多久', /Clear · 信心高 · .+/.test(detail.states[0]));
@@ -738,9 +773,13 @@ console.log('\n── 決策軌跡（Session Detail）──');
   const legacy = await page.evaluate(() => ({
     count: document.getElementById('sdTpCount').textContent,
     text: document.getElementById('sdTpList').textContent,
+    judgmentText: (document.querySelector('#sdTpList .sd-evt-judgment .tp-label') || {}).textContent,
   }));
   check('🔴 舊紀錄報的是它真的有的 3 個標記，不是 0', legacy.count, '3 個標記');
   check('舊紀錄不得出現「0 個」這種否定', /0 個/.test(legacy.text), false);
+  // 沒有逐一節點的舊紀錄，軌跡照樣要有終點 —— 它怎麼收的是獨立於有沒有標記的事實。
+  check('舊紀錄也接得上終點', legacy.judgmentText,
+    await page.evaluate(() => window.TENKI_OUTCOME.outcomeView('stayed_disciplined').text));
   await page.close();
 }
 
