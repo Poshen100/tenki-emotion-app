@@ -3737,6 +3737,180 @@ console.log('\n── 刀 1b：略過也記一筆（不污染）──');
   await page.evaluate((k) => localStorage.removeItem(k), PLAN_KEY);
 }
 
+// ═══════════════════════════════════════════════════
+// 刀 2（回讀版）：這條價位他已經做過的決策，在誘惑那一刻讀回來
+//
+// 🔴 這一段守的錯同樣是**安靜的**：比對長出容差，6856（＝這個錨點的非接受
+//    門檻）的紀錄會被讀成「同一條價位」；窗口換成日曆日，凌晨的快訊就看不到
+//    昨晚那一筆；沒答確認卻補一句「還沒看到」，紀錄就替他說了他沒說過的話。
+//    三種都不會讓畫面變紅。
+// ⚠️ demo 的單則快訊是 ES1! @ 6851（`makeAlert` 呼叫點），所以種紀錄就種在
+//    那個標的與價位 —— 不需要測試掛勾，走的是真的那顆鈕。
+// ═══════════════════════════════════════════════════
+{
+  console.log('\n── 刀 2：這條價位的上一筆（回讀，不計數）──');
+
+  const OUT_KEY = 'tenki.alert.outcomes.v1';
+  // 🔴 TENKI 不得在這一塊說出任何一個判他的字。把清單寫成機器檢查得到的，
+  //    不然它只會活在 code review 裡。
+  const VERDICT_WORDS = ['又', '再次', '已經', '注意', '小心', '過度', '第2次', '第 2 次'];
+
+  function rec(over = {}) {
+    return {
+      ts: Date.now() - 3_600_000,
+      symbol: 'ES1!',
+      anchorPrice: 6851,
+      outcomeTag: 'judged_entered',
+      templateId: 'MANCINI_FBD',
+      source: 'alert',
+      ...over,
+    };
+  }
+
+  /** 種幾筆紀錄、重載（清掉同標的冷卻）、按真的鈕讓面板浮出來。 */
+  async function surfaceWithPrior(records) {
+    await page.goto(`${base}/decision-alert/`, { waitUntil: 'domcontentloaded' });
+    await page.evaluate(([k, r]) => {
+      localStorage.removeItem(k);
+      if (r) localStorage.setItem(k, JSON.stringify(r));
+    }, [OUT_KEY, records]);
+    await page.goto(`${base}/decision-alert/`, { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(2500);
+    await page.evaluate(() => document.getElementById('btnSingle').click());
+    await page.waitForTimeout(900);
+    return page.evaluate(() => {
+      const box = document.getElementById('entryPrior');
+      const line = box ? box.querySelector('.epr-line') : null;
+      const plan = document.getElementById('entryPlan');
+      const flush = document.getElementById('entryFlush');
+      return {
+        surfaced: document.getElementById('entrySheet').className.includes('show'),
+        hidden: !box || box.hidden,
+        head: box ? box.querySelector('.ep-head').textContent : null,
+        time: document.getElementById('entryPriorTime').textContent,
+        what: document.getElementById('entryPriorWhat').textContent,
+        moreHidden: document.getElementById('entryPriorMore').hidden,
+        all: box ? box.textContent : '',
+        color: line ? getComputedStyle(line).color : null,
+        scrollW: line ? line.scrollWidth : 0,
+        clientW: line ? line.clientWidth : 0,
+        engageDisabled: !!document.getElementById('btnEngage').disabled,
+        anchor: document.getElementById('entryAnchor').textContent,
+        // DOM 次序：錨點 → 計劃 → 這一塊 → 刀 1 那一題。前三個是事實，第四個是問句。
+        afterPlan: !!(plan && box && (plan.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING)),
+        beforeFlush: !!(flush && box && (box.compareDocumentPosition(flush) & Node.DOCUMENT_POSITION_FOLLOWING)),
+      };
+    });
+  }
+
+  function clockOf(ms) {
+    const d = new Date(ms);
+    const pad = (n) => (n < 10 ? '0' : '') + n;
+    return pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  // ── (a) 沒有前筆 → 整塊不顯示，而且欄位是空的（不是留著上一次的字）──
+  const none = await surfaceWithPrior(null);
+  checkTruthy('前提：面板真的浮出來了（不成立的話下面整組是死斷言）', none.surfaced);
+  check('🔴 這條價位沒有前筆時，整塊不顯示', none.hidden, true);
+  check('🔴 不顯示時欄位也要是空的（不印「—」、不留上一次的字）',
+    [none.time, none.what], ['', '']);
+
+  // ── (b) 有一筆、而且他答了確認 → 時刻 + 判定 + 確認 ──
+  const oneTs = Date.now() - 3_600_000;
+  const one = await surfaceWithPrior([rec({ ts: oneTs, fbdConfirmation: 'acceptance' })]);
+  check('有前筆時顯示出來', one.hidden, false);
+  check('🔴 標題只指路，不判他', one.head, '這條價位的上一筆');
+  check('時刻印的是那一筆的時刻', one.time, clockOf(oneTs));
+  // 🔴 逐字走共用模組：在這裡自己寫一份字就會跟判定列、Session 詳情漂開。
+  check('🔴 判定與確認逐字走共用模組的 label',
+    one.what, '判定成立 · 已進場 · Acceptance');
+  check('只有一筆時不印「…」', one.moreHidden, true);
+  // 🔴 整組裡最重要的一條。
+  check('🔴 這一塊一個判他的字都沒有',
+    VERDICT_WORDS.filter((w) => one.all.includes(w)), []);
+  // 🔴 TENKI 記錄、不禁止 —— 同刀 1 那一題的既有紅線。
+  check('🔴 它不擋「進入決策」', one.engageDisabled, false);
+  check('位置在計劃回讀之後、刀 1 那一題之前',
+    [one.afterPlan, one.beforeFlush], [true, true]);
+
+  // ── (c) 沒答確認 → 只印判定，**不印「還沒看到」** ──
+  //
+  // 🔴 「他沒告訴我們」與「他說還沒看到」是兩件事，而第二句配在一筆進場旁邊
+  //    就是指控（v6 同一條紅線，搜「沒答就整張卡不顯示」）。
+  const noConfirm = await surfaceWithPrior([rec()]);
+  check('🔴 沒答確認就只印判定', noConfirm.what, '判定成立 · 已進場');
+  check('🔴 而且絕不補一句「還沒看到」', noConfirm.all.includes('還沒看到'), false);
+
+  // ── (d) 兩筆以上 → 印最近那一筆，前綴「…」說還有更早的 ──
+  const olderTs = Date.now() - 7_200_000;
+  const newerTs = Date.now() - 600_000;
+  const two = await surfaceWithPrior([
+    rec({ ts: newerTs, outcomeTag: 'judged_stood_down', fbdConfirmation: 'not_yet_seen' }),
+    rec({ ts: olderTs, fbdConfirmation: 'acceptance' }),
+  ]);
+  check('🔴 印的是最近那一筆，不是陣列裡的第一筆', two.time, clockOf(newerTs));
+  check('最近那一筆的字也是共用模組的', two.what, '判定不成立 · 未進場 · 還沒看到');
+  check('🔴 有更早的就印「…」', two.moreHidden, false);
+  // 🔴 「…」只說「還有更早的」。印「第 2 次」就是計數，而計數是刀 3。
+  check('🔴 「…」不是次數 —— 畫面上沒有任何數量字',
+    /第\s*\d+\s*次|\d+\s*筆/.test(two.all), false);
+
+  // ── (e) 非接受門檻那個價位 → 不算命中 ──
+  //
+  // 🔴 這一條是整組裡最容易靜默壞掉的：6856 ＝ 6851 + ES 的 5 點偏移。
+  //    比對哪天長出容差，它就會以「同一條價位」的身分出現。
+  const thr = await surfaceWithPrior([rec({ anchorPrice: 6856 })]);
+  check('🔴 非接受門檻（6851+5）那一筆不算同一條價位', thr.hidden, true);
+  const frac = await surfaceWithPrior([rec({ anchorPrice: 6851.25 })]);
+  check('🔴 差 0.25 也不算', frac.hidden, true);
+
+  // ── (f) 別的商品、別的時間、略過 → 都不算 ──
+  const nq = await surfaceWithPrior([rec({ symbol: 'NQ1!' })]);
+  check('🔴 別的商品同一個價位不算（ES 的 6851 跟 NQ 的 6851 無關）', nq.hidden, true);
+  const es = await surfaceWithPrior([rec({ symbol: 'ES' })]);
+  check('🔴 ES 不折成 ES1!（那個映射屬於偏移表，不是這裡）', es.hidden, true);
+  const old = await surfaceWithPrior([rec({ ts: Date.now() - 25 * 3_600_000 })]);
+  check('🔴 25 小時前那一筆出窗了', old.hidden, true);
+  const lastNight = await surfaceWithPrior([rec({ ts: Date.now() - 20 * 3_600_000 })]);
+  check('🔴 但 20 小時前那一筆還在 —— 日曆日閘門會把它藏起來（§8.3）',
+    lastNight.hidden, false);
+  const skipped = await surfaceWithPrior([rec({ outcomeTag: 'dismissed_at_arrival' })]);
+  check('🔴 略過不算一筆決策（否則他點幾下略過就能把這個回讀餵滿）',
+    skipped.hidden, true);
+
+  // ── (g) 顏色：中性，不穿任何語意色 ──
+  //
+  // 🔴 紅＝做錯了、綠＝做對了。這一刀的全部價值是它不打分。
+  {
+    const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(one.color || '');
+    const [r, g, b] = m ? [+m[1], +m[2], +m[3]] : [0, 0, 0];
+    const spread = Math.max(r, g, b) - Math.min(r, g, b);
+    checkTruthy(`🔴 回讀那一行是中性色，不穿任何語意色（rgb ${r},${g},${b}；色差 ${spread}）`,
+      m && spread <= 40);
+  }
+
+  // ── (h) 最壞形：320px、最長的那一組字，不得截斷 ──
+  //
+  // 🔴 上一輪剛記過：`text-overflow:ellipsis` 從**尾巴**吃起，而尾巴正是
+  //    最要緊的那一半。這一行用 flex-wrap 換行而不是截斷，所以守的是
+  //    「scrollWidth 沒有超過 clientWidth」。
+  // ⚠️ fixture 必須是**最長形**：「判定不成立 · 未進場 · 非接受確認」＋「…」。
+  await page.setViewportSize({ width: 320, height: 700 });
+  const narrow = await surfaceWithPrior([
+    rec({ ts: newerTs, outcomeTag: 'judged_stood_down', fbdConfirmation: 'non_acceptance_protocol' }),
+    rec({ ts: olderTs, fbdConfirmation: 'acceptance' }),
+  ]);
+  check('320px 最長形仍然印得出最近那一筆', narrow.time, clockOf(newerTs));
+  check('320px 最長形的字沒有被改短', narrow.what, '判定不成立 · 未進場 · 非接受確認');
+  checkTruthy(`🔴 320px 最長形不得截斷（scrollW ${narrow.scrollW} / clientW ${narrow.clientW}）`,
+    narrow.clientW > 0 && narrow.scrollW <= narrow.clientW);
+  await page.setViewportSize({ width: 390, height: 700 });
+
+  // 收乾淨，別讓種下去的紀錄漏到後面的斷言。
+  await page.evaluate((k) => localStorage.removeItem(k), OUT_KEY);
+}
+
 check('整條鏈走完沒有任何 page error', pageErrors, []);
 
 await browser.close();
