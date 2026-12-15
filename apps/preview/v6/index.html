@@ -2309,6 +2309,23 @@ a.lab-wide{text-decoration:none}
   transition:opacity 0.3s var(--ease-calm), transform 0.3s var(--ease-calm), visibility 0s 0.3s;
 }
 .watch-judge.open{opacity:1;visibility:visible;transform:translateY(0);transition-delay:0s}
+/* 🔴 上緣的淡出帶（founder 2026-12-14 的截圖：判定列把 Coaching 卡攔腰切在
+   半行字上；我自己那張是 Cardiac 卡，切在「Heart Rate · 心率」那一行）。
+   不透明底板解決的是「字壓在字上」，解決不了「字被一刀切斷」——
+   後者看起來就是壞掉。
+   🔴 做法是**往上長一段漸層**，不是把內容往上推：`.snap` 的剩餘空間是置中的
+      （為了修 2026-09-08「計時器上方有一些空間是空白的」那一條），
+      改它的 padding 只會讓差額對半分、卡片還是可能被切，而且會把一個
+      調過兩次的版面重新推一遍。淡出帶不動任何人的幾何。
+   ⚠️ `transparent` 這一端故意不寫死 `--n-900` 的字面值：現行引擎的漸層都用
+      premultiplied alpha 內插，不會有舊版那種灰霧。
+   ⚠️ `pointer-events:none` —— 它只是視覺，底下的卡片照樣按得到。
+   ⚠️ visibility 由 `.watch-judge` 繼承，所以判定列收起來時它自己也不見。 */
+.watch-judge::before{
+  content:'';position:absolute;left:0;right:0;bottom:100%;height:26px;
+  background:linear-gradient(to top, var(--n-900), transparent);
+  pointer-events:none;
+}
 .wj-btn{
   flex:1;min-width:0;padding:11px 8px;
   border-radius:12px;border:1px solid rgba(255,255,255,0.14);
