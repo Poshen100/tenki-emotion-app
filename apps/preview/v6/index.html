@@ -6889,13 +6889,24 @@ function logEvent(){
   sess.events.push(node);
   sess.marks = sess.events.length;             // marks 一律由節點數導出，不再各算各的
   syncActiveDecision();                        // 標記要活得過「App 被清出記憶體」
-  pendingTp = node;
   markFlashUntil = Date.now() + MARK_FLASH_MS;
   renderMarks();
   renderLiveNodes();
   // 段標籤借用 1.6 秒回報「剛剛那一下記在第幾分幾秒」。
   // 舊版按下去只有一顆點亮起來，沒有任何一個字告訴你那代表什麼。
   document.getElementById('fdcbSeg').textContent = '已標記 ' + sess.marks + ' · ' + fmtClock(elapsed);
+  // 🔴 **判定列開著就不開快選。**
+  //    `.tp-picker` 與 `.watch-judge` 的 left / right / bottom / z-index **完全相同**，
+  //    而 tpPicker 在 DOM 裡排在前面 —— 同層時後者蓋前者。390x740 實測：
+  //    快選四顆標籤的正中心 `elementFromPoint` 回的是 `.wj-btn wj-in` / `.wj-btn wj-out`。
+  //    也就是說，憑記憶去點標籤該在的位置，按到的是「成立 · 我進場了」——
+  //    **會寫下一筆他沒做過的判定並把這次決策收掉**。不是版面瑕疵，是假紀錄的來源。
+  //    這一下仍然是一顆合法的純時間點（不選標籤的節點本來就合法），
+  //    而它立刻出現在判定列的回讀列上 —— 回報發生在他正在看的那個位置。
+  // 🔴 `pendingTp` 一併清掉：沒有可見的快選，就不該留下一個「等著被貼標籤」的節點。
+  //    留著它等於替下一次的某條路徑準備好貼錯對象。
+  if(watchJudgeOpen()){ pendingTp = null; return; }
+  pendingTp = node;
   openTpPicker();
 }
 
