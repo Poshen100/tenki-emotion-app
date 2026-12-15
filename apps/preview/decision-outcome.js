@@ -1381,6 +1381,76 @@
   }
 
   /**
+   * 同一條價位上他已經做過的決策，還看得見多久。
+   *
+   * 🔴 **滾動窗，刻意不是日曆日／交易日。** `PLAN-BINDING-2026-12.md` §8.3
+   *    已經記過一次這個失效模式：ES 跑隔夜盤，日期一當閘門，凌晨 3 點的快訊
+   *    就看不到昨晚 21:00 那一筆 —— 而那正是最該看到的那一筆。
+   * 🔴 這是**顯示邊界，不是關於交易日的宣稱**。畫面一律把時間戳印在旁邊
+   *    （§9.3），所以這個窗不可能說謊。
+   * ⚠️ 單一出處：不得在第二個地方再寫一次 24 小時。
+   *    契約在 `domain/src/contracts/prior-level-decisions.ts`。
+   */
+  var PRIOR_LEVEL_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+  /**
+   * 比對用的標的正規化：去空白、轉大寫，就這樣。
+   *
+   * 🔴 **刻意不是 `offsetKeyForSymbol`。** 那個函式會把 `ES1!` 與 ` es1! `
+   *    折成 `ES`，因為非接受偏移表是那樣編鍵的；借來用就變成同一個映射
+   *    有兩個意義 —— 那正是 5 點偏移已經擋過一次的坑。
+   * ⚠️ 代價是刻意不對稱的：`ES` 與 `ES1!` **不**相符，於是畫面什麼都不顯示。
+   *    少顯示一筆，他在 `/v3/` 還找得到；多顯示一筆，就是宣稱兩個商品是
+   *    同一條價位。
+   */
+  function normalizeLevelSymbol(symbol) {
+    if (typeof symbol !== 'string') return null;
+    var t = symbol.trim().toUpperCase();
+    return t === '' ? null : t;
+  }
+
+  /**
+   * 他在這條價位上已經做過的決策，由舊到新。
+   *
+   * 🔴 價位**精確相等**，沒有容差、沒有「最接近的」—— 同 `matchPlanLines`。
+   *    ⚠️ 特別不得拿 `NON_ACCEPTANCE_OFFSET_POINTS` 來當容差。
+   * 🔴 兩邊的 `symbol` 都要有、而且相等。任一邊是空的就不算命中：
+   *    ES 的 6851 跟 NQ 的 6851 無關，而「我不知道是哪個商品」不得被
+   *    當成「是同一個」。**兩邊都空的時候尤其如此**（`null !== null` 為假，
+   *    沒有前面那道早退就會把兩筆不知名的紀錄配成一對）。
+   * 🔴 略過不算一筆決策（`countsAsDecision`）—— 否則他點幾下略過就能
+   *    把這個回讀餵滿，而他一筆都沒交易。
+   * 🔴 **回傳紀錄本身，不回傳數量。** 計數是刀 3。
+   *
+   * @param {Array} records 已儲存的決策紀錄（任意順序）
+   * @param {Object} query { symbol, price, nowMs } —— 到達中的這則快訊
+   * @returns {Array} 命中的紀錄，由舊到新；沒有就是空陣列
+   */
+  function priorDecisionsOnLevel(records, query) {
+    if (!Array.isArray(records) || !query) return [];
+    var symbol = normalizeLevelSymbol(query.symbol);
+    if (symbol === null) return [];
+    var price = query.price;
+    var nowMs = query.nowMs;
+    if (typeof price !== 'number' || !isFinite(price)) return [];
+    if (typeof nowMs !== 'number' || !isFinite(nowMs)) return [];
+    var floor = nowMs - PRIOR_LEVEL_WINDOW_MS;
+    var out = [];
+    for (var i = 0; i < records.length; i += 1) {
+      var rec = records[i];
+      if (!rec || typeof rec.ts !== 'number' || !isFinite(rec.ts)) continue;
+      if (rec.ts <= floor || rec.ts > nowMs) continue;
+      if (typeof rec.anchorPrice !== 'number' || !isFinite(rec.anchorPrice)) continue;
+      if (rec.anchorPrice !== price) continue;
+      if (normalizeLevelSymbol(rec.symbol) !== symbol) continue;
+      if (!countsAsDecision(rec.outcomeTag)) continue;
+      out.push(rec);
+    }
+    out.sort(function (a, b) { return a.ts - b.ts; });
+    return out;
+  }
+
+  /**
    * 這一筆帶得了確認嗎。
    *
    * 🔴 **兩個判定出口都帶得了** —— 這點與 runner 帳本不同，而且是承重的：
@@ -1669,6 +1739,8 @@
     NON_ACCEPTANCE_OFFSET_POINTS: NON_ACCEPTANCE_OFFSET_POINTS,
     offsetKeyForSymbol: offsetKeyForSymbol,
     nonAcceptanceThreshold: nonAcceptanceThreshold,
+    PRIOR_LEVEL_WINDOW_MS: PRIOR_LEVEL_WINDOW_MS,
+    priorDecisionsOnLevel: priorDecisionsOnLevel,
     allowsFbdConfirmation: allowsFbdConfirmation,
     fbdConfirmationLabel: fbdConfirmationLabel,
     readFbdConfirmation: readFbdConfirmation,
