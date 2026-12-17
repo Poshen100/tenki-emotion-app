@@ -788,6 +788,22 @@ bash scripts/verify.sh        # lint + 4 套件 tsc + root 測試 + mobile tsc/�
   （`expect.length`、`entered.runner.length`、列數用 `ceil(n/2)`），
   不要寫在字串裡。只有真正是規格常數的數字（320px、7 天）才可以寫死。
 
+- 🔴 **`field === 'A' ? X : Y` 這種三元鏈，在加第三個欄位那天會把新欄位靜靜
+  歸給 `Y`，而畫面上完全正常。**
+  2026-12-17 實例：`runnerLedgerPatch` 與 `runnerLedgerLabel` 各有一條。加
+  `secondLevelLock` 時，它的值會被拿去比對 **runner** 那一組合法值 —— 晶片照樣
+  畫得出來、照樣點得下去，只是永遠寫不進 store。沒有任何語法錯誤、沒有測試會紅。
+  判準：欄位 → 值／欄位 → 文案一律用**對照表**（物件），不要用二選一的三元鏈；
+  並加一條「欄位名清單剛好涵蓋那幾欄」的機械斷言 —— 少一個欄位名，那一欄就
+  永遠寫不進去，而畫面上看不出來。
+
+- 🔴 **在契約裡用 alias（`B = A`）共用一組常數，會讓鏡射漂移檢查讀成「這個常數
+  不存在」，於是拿兩個 `null` 互相比而全綠。**
+  同一天的實例：`SECOND_LEVEL_LOCKS` 本來想寫成 `= FIRST_LEVEL_LOCKS`。
+  `scripts/preview-drift.mjs` 是按**常數名**抓陣列字面量的（正則），alias 抓不到。
+  判準：要共用就改檢查，要寫第二份字面量就**兩邊各釘一條**（domain 一條單元測試
+  比對兩份相同、鏡射一條 drift 斷言比對兩份相同）。兩份都漂才會全綠的情況不存在。
+
 ## 4. Git 與多 AI 協作陷阱
 
 | 情境 | 規則 |
