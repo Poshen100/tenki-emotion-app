@@ -1,5 +1,5 @@
 /**
- * Runner 帳本的兩個窄事實（founder 2026-11-03「兩個窄事實」）。
+ * Runner 帳本的三個窄事實（founder 2026-11-03「兩個窄事實」，2026-12-17 擴到三個）。
  *
  * 🔴 這支守的重點是**「沒答」跟「答了某個值」不可以混**。把沒回報的
  * `firstLevelLock` 當成 `'not_locked'`，就是把「他沒告訴我們」講成
@@ -9,9 +9,11 @@ import * as runnerLedger from '../contracts/runner-ledger';
 import {
   FIRST_LEVEL_LOCKS,
   RUNNER_OUTCOMES,
+  SECOND_LEVEL_LOCKS,
   allowsRunnerLedger,
   isFirstLevelLock,
   isRunnerOutcome,
+  isSecondLevelLock,
   readRunnerLedger,
   runnerLedgerConflict,
 } from '../contracts/runner-ledger';
@@ -154,6 +156,82 @@ describe('trailed_out —— 移動停利是第三種出場原因（2026-12-17�
   });
 });
 
+describe('secondLevelLock —— 第二段鎖利（2026-12-17，缺口 B）', () => {
+  it('🔴 三個值跟第一級逐字相同（兩份字面量不得漂開）', () => {
+    // 契約檔刻意把它寫成第二份字面量而不是 alias：鏡射漂移檢查是按
+    // **常數名**抓陣列字面量的，alias 在那邊讀成「這個常數不存在」。
+    // 代價就是這裡要有一條把兩份釘在一起的斷言。
+    expect([...SECOND_LEVEL_LOCKS]).toEqual([...FIRST_LEVEL_LOCKS]);
+  });
+
+  it('認得自己的值，認不得別人的', () => {
+    for (const v of SECOND_LEVEL_LOCKS) expect(isSecondLevelLock(v)).toBe(true);
+    expect(isSecondLevelLock('still_running')).toBe(false);
+    expect(isSecondLevelLock(null)).toBe(false);
+    expect(isSecondLevelLock('')).toBe(false);
+  });
+
+  it('🔴 沒答就是沒有這一欄（不是 null、不是預設值）', () => {
+    expect(readRunnerLedger({ secondLevelLock: 'locked' }))
+      .toEqual({ secondLevelLock: 'locked' });
+    expect('secondLevelLock' in readRunnerLedger({})).toBe(false);
+    expect('secondLevelLock' in readRunnerLedger({ secondLevelLock: null })).toBe(false);
+    expect('secondLevelLock' in readRunnerLedger({ secondLevelLock: 'locked_75' })).toBe(false);
+  });
+
+  it('三欄可以同時存在，而且互不影響彼此的在不在', () => {
+    expect(readRunnerLedger({
+      firstLevelLock: 'locked', secondLevelLock: 'never_reached',
+      runnerOutcome: 'trailed_out',
+    })).toEqual({
+      firstLevelLock: 'locked', secondLevelLock: 'never_reached',
+      runnerOutcome: 'trailed_out',
+    });
+  });
+});
+
+describe('兩級之間的幾何矛盾', () => {
+  it('🔴 沒走到第一級卻在第二級有答案 → 衝突（價格到不了第二級）', () => {
+    expect(runnerLedgerConflict(
+      { firstLevelLock: 'never_reached', secondLevelLock: 'locked' }, {},
+    )).toBe('second_level_without_first');
+    expect(runnerLedgerConflict(
+      { firstLevelLock: 'never_reached', secondLevelLock: 'not_locked' }, {},
+    )).toBe('second_level_without_first');
+  });
+
+  it('🔴 兩級都沒走到 → 不是衝突（走勢從頭就不利，很普通的一筆）', () => {
+    expect(runnerLedgerConflict(
+      { firstLevelLock: 'never_reached', secondLevelLock: 'never_reached' }, {},
+    )).toBeNull();
+  });
+
+  it('🔴 第一級沒鎖、第二級鎖了 → 不是衝突，也不是失誤', () => {
+    // 價格兩級都走過，他只是在第一個目標位沒拿部分。這是說得通的回報，
+    // 不得被順手擋成矛盾，畫面上也不得把它講成沒守紀律。
+    expect(runnerLedgerConflict(
+      { firstLevelLock: 'not_locked', secondLevelLock: 'locked' }, {},
+    )).toBeNull();
+  });
+
+  it('🔴 第一級沒答 → 不是衝突（「他沒告訴我們」跟任何事都不矛盾）', () => {
+    expect(runnerLedgerConflict({ secondLevelLock: 'locked' }, {})).toBeNull();
+    expect(runnerLedgerConflict({ firstLevelLock: 'never_reached' }, {})).toBeNull();
+  });
+
+  it('🔴 兩個衝突同時成立時，回報的是「還在跑卻已結束」那一個', () => {
+    // 畫面只有一行衝突，所以優先序必須是明訂的，不是「哪個 if 先寫」。
+    // 它比較重要：它讓紀錄的其他部分讀不懂（這筆到底開著沒）。
+    expect(runnerLedgerConflict(
+      {
+        firstLevelLock: 'never_reached', secondLevelLock: 'locked',
+        runnerOutcome: 'still_running',
+      },
+      { tradeResult: 'profit_taken' },
+    )).toBe('still_running_but_closed');
+  });
+});
+
 describe('合規邊界', () => {
   it('🔴 這份契約不得輸出任何分數／比率／連續天數', () => {
     // 這條是機械性的：以後有人加一個 `alignmentRate()` 進來，它會紅。
@@ -163,9 +241,11 @@ describe('合規邊界', () => {
     expect(Object.keys(runnerLedger).sort()).toEqual([
       'FIRST_LEVEL_LOCKS',
       'RUNNER_OUTCOMES',
+      'SECOND_LEVEL_LOCKS',
       'allowsRunnerLedger',
       'isFirstLevelLock',
       'isRunnerOutcome',
+      'isSecondLevelLock',
       'readRunnerLedger',
       'runnerLedgerConflict',
     ]);
