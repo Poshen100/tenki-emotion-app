@@ -779,6 +779,15 @@ bash scripts/verify.sh        # lint + 4 套件 tsc + root 測試 + mobile tsc/�
   算起來完全正確（`getBoundingClientRect` 含 transform，`offsetTop` 不含）。
   判準：兩個都量，對不起來就是有 transform 在中途。
 
+- 🔴 **斷言訊息裡寫死數量，會在它正確地變紅的同一刻變成一句謊話。**
+  2026-12-17 實例：`RUNNER_OUTCOMES` 從四值變五值，三條守覆蓋的斷言確實紅了
+  （制度有效），但它們印的字是「runner 那**四顆**晶片剛好覆蓋…」「排成 2×2」
+  —— 下一個 session 讀到的是一條自我矛盾的訊息：它一邊說應該四顆，一邊紅在
+  「實際五顆」。改訊息比改判準更容易被略過，因為紅燈看起來已經對了。
+  判準：斷言訊息裡的**數量、順序、維度**一律從被比較的那一側算出來
+  （`expect.length`、`entered.runner.length`、列數用 `ceil(n/2)`），
+  不要寫在字串裡。只有真正是規格常數的數字（320px、7 天）才可以寫死。
+
 ## 4. Git 與多 AI 協作陷阱
 
 | 情境 | 規則 |

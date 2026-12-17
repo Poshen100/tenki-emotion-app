@@ -28,6 +28,44 @@
      勿刪、勿移動、勿複製第二份：`scripts/verify.sh` 驗它恰好出現一次、
      而且排在所有條目之前。它的存在理由見協議第 1 條。 -->
 
+# 2026-12-17 Session Update（缺口 A：移動停利出場終於有自己那一格）
+
+**What was done**
+- 缺口 A 做完：`runnerOutcome` 從四值變五值，`trailed_out` 插在
+  `structure_failed` 與 `cut_early` 中間（那一軸的順序＝越來越是他自己的手）。
+- `domain/src/contracts/runner-ledger.ts` 第五值 + JSDoc；
+  `day-cadence.ts` 的 fall-through 列舉補上它，並寫明它為什麼停在鎖住那一側。
+- `apps/preview/decision-outcome.js` 鏡射 + 第五顆晶片「移動停利出場」，
+  `?v=do23` → `do24`（decision-alert.html 與 v6/index.html）。晶片列本來就是
+  data-driven（`chips: OUT.RUNNER_OUTCOME_CHIPS`），沒有新 markup。
+- 守門：domain 兩支測試（含「五個結局只有兩個會換狀態」那條表）、
+  `preview-drift.mjs`（值與順序＋顆數改成算出來的）、
+  `preview-decision-chain.mjs`（五顆、390px 不溢出、2 欄排下來、高度一致、
+  ⑨ 移動停利仍收摺）、`preview-fdcb.mjs`（它落在 `stop_after_win` 那一句）。
+
+**教訓／注意**
+- 🔴 **少一顆晶片的代價不是「少一個選項」，是旁邊兩顆變髒。** 他好日子裡
+  每天都在做的那個出場，之前只能二選一塞進 `cut_early` 或 `structure_failed`
+  —— 而那兩者的差別是 `day-cadence.ts` 註解明寫承重的那一行（綠轉紅的入口，
+  它決定快訊收摺放不放開）。這一刀修的不是「缺一個值」，是**既有欄位正在
+  說的謊**。
+- 🔴 **行為上它必須停在鎖住那一側。** 它看起來最像 `structure_failed`
+  （確實有一個停損把他帶出場），但那個停損的位置是他自己挪上去的。升級它
+  ＝在方法說「坐著別動」的那一天放開收摺。反向驗證做了：把鏡射的
+  `resolveWinState` 改成 `structure_failed || trailed_out`，fdcb 與 chain 的
+  那兩條當場變紅，⑦ 照樣綠 —— 一對相反的斷言才看得出值寫到哪一側。
+- ⚠️ **寫死顆數的訊息會在它正確地變紅的同一刻變成謊話。**
+  「runner 那**四顆**晶片剛好覆蓋 RUNNER_OUTCOMES」那行字就印在**檢查覆蓋**
+  的那條斷言上。顆數一律從 domain 那一側（或畫面量到的那一列）算出來。
+  這次改了三處：drift 兩條（迴圈化）、chain 兩條（`entered.runner.length`、
+  列數改成 `ceil(n/2)`）。
+
+**下次接手點**
+- 缺口 B（第二段鎖利 T2）：形狀是第三個窄事實，三值，**不是**百分比輸入。
+  理由在 `docs/research/MANCINI-FLOW-2026-12.md` §3。
+- 缺口 C（第二筆的風險來源）與 Mode 自動判定維持**不做**。
+- 刀 3（縱向統計）仍然鎖著 —— 不得從這五個值產生任何跨紀錄的句子或數字。
+
 # 2026-12-17 Session Update（Mancini 整條動線對照，以及「算對了卻沒人讀」那一格）
 
 **What was done**
