@@ -667,6 +667,17 @@ body{
 .snap > *:nth-child(2){animation-delay:1.15s}
 .snap > *:nth-child(3){animation-delay:1.3s}
 .snap > *:nth-child(4){animation-delay:1.45s}
+/* 🔴 入場節奏改用 class 釘住，不再只靠位置。
+   `.day-cadence` 插進 `.snap` 之後把後面每一個 nth-child 都往後推一格 ——
+   實測 `.snap-dots` 從 1.45s 掉到 **0s**（圓點比卡片還早出現），而四條
+   nth-child 規則一條都沒紅。下一個往 `.snap` 裡加東西的人會再踩一次，
+   所以原本那四個延遲在這裡各自綁回自己的 class。
+   ⚠️ `.snap-hint` 本來就沒有延遲（第 5 個，規則只到 4），維持不變。 */
+.snap > .coach-card{animation-delay:1.0s}
+.snap > .day-cadence{animation-delay:1.0s}   /* 它是教練卡的下一行，同一拍到 */
+.snap > .snap-track{animation-delay:1.15s}
+.snap > .vitals-demo-note{animation-delay:1.3s}
+.snap > .snap-dots{animation-delay:1.45s}
 @keyframes cardEntrance{
   to{opacity:1;transform:translateY(0)}
 }
