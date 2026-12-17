@@ -1162,11 +1162,15 @@
   //    鏡射漂移付過三次學費（同一筆決策，一頁 100%、另一頁 0%）。
   // 🔴 沒回報 ＝ **整個欄位不存在**，不是 null、不是預設值。把沒答的
   //    `firstLevelLock` 當成 `'not_locked'`，就是把「他沒告訴我們」講成
-  //    「他沒做」—— 而這兩欄看起來最像成績，那個謊代價最大。
+  //    「他沒做」—— 而這三欄看起來最像成績，那個謊代價最大。
   // 🔴 不得聚合成任何分數／比率／連續天數（「對齊率」退場過一次，見
   //    `docs/TRADING-METHODOLOGY.md` §10 第 7 項，不得從這裡回來）。
 
   var FIRST_LEVEL_LOCKS = ['locked', 'not_locked', 'never_reached'];
+  // ⚠️ 第二級刻意是**第二份字面量**而不是 `= FIRST_LEVEL_LOCKS`：漂移檢查是按
+  //    常數名抓陣列字面量的，alias 在那邊讀成「這個常數不存在」。兩份逐字
+  //    相同這件事由 domain 的單元測試與漂移檢查各釘一次。
+  var SECOND_LEVEL_LOCKS = ['locked', 'not_locked', 'never_reached'];
   var RUNNER_OUTCOMES = [
     'structure_failed',
     'trailed_out',
@@ -1189,6 +1193,21 @@
   ];
 
   /**
+   * 第二級鎖利那一題的三顆晶片（2026-12-17，缺口 B）。
+   *
+   * 🔴 跟第一級同一組值，但**不是同一組字** ——「又鎖了一段」要接得上
+   *    上面那一句，「沒走到第二級」講的是這一級。共用字串會讓兩列讀起來
+   *    像同一題問了兩次。
+   * ⚠️ `never_reached` 在這一級是**常見答案**（走到第一個目標位就回頭是
+   *    很普通的一天），它是市場的事實，不是失誤。
+   */
+  var SECOND_LEVEL_CHIPS = [
+    { value: 'locked', label: '又鎖了一段' },
+    { value: 'not_locked', label: '沒鎖' },
+    { value: 'never_reached', label: '沒走到第二級' },
+  ];
+
+  /**
    * runner 結局那一題的五顆晶片。
    *
    * 🔴 前三顆刻意是**同一個軸上的三句事實** —— 出場是誰的手 ——
@@ -1208,8 +1227,22 @@
     { value: 'no_runner', label: '沒留 runner' },
   ];
 
-  /** 這兩欄在紀錄上的欄位名（寫入與清除都走這份清單）。 */
-  var RUNNER_LEDGER_FIELDS = ['firstLevelLock', 'runnerOutcome'];
+  /** 這三欄在紀錄上的欄位名（寫入與清除都走這份清單）。 */
+  var RUNNER_LEDGER_FIELDS = ['firstLevelLock', 'secondLevelLock', 'runnerOutcome'];
+
+  /** 欄位 → 它的合法值；`runnerLedgerPatch` 與漂移檢查共用這一份。 */
+  var RUNNER_LEDGER_VALUES = {
+    firstLevelLock: FIRST_LEVEL_LOCKS,
+    secondLevelLock: SECOND_LEVEL_LOCKS,
+    runnerOutcome: RUNNER_OUTCOMES,
+  };
+
+  /** 欄位 → 它的晶片清單；渲染與讀回共用這一份。 */
+  var RUNNER_LEDGER_CHIPS = {
+    firstLevelLock: FIRST_LEVEL_CHIPS,
+    secondLevelLock: SECOND_LEVEL_CHIPS,
+    runnerOutcome: RUNNER_OUTCOME_CHIPS,
+  };
 
   /**
    * 這一筆有沒有 runner 可言。
@@ -1233,24 +1266,41 @@
    * 同時成立，而誠實的做法是**把衝突顯示出來**，不挑一邊、也不偷偷丟掉
    * 其中一個（CLAUDE.md：兩個來源不一致就說「訊號衝突」，不取平均）。
    *
-   * ⚠️ 這是**唯一**一個 —— 契約檔裡逐條列出「看起來怪但不是矛盾」的那幾組
-   * （沒走到第一級 + 結構失效才出、沒鎖 + 沒留 runner、鎖了 + 沒留 runner），
+   * 第二個是幾何的：第二級在第一級之外，所以「沒走到第一級」＋第二級有答案
+   * 不可能同時成立。兩個都成立時回報前者 —— 它讓紀錄的其他部分讀不懂
+   * （這筆到底開著沒），而後者只是相鄰兩列點錯一格。畫面只有一行衝突，
+   * 所以優先序是明訂的，不是看哪個 `if` 先寫。
+   *
+   * ⚠️ **刻意只有這兩個** —— 契約檔裡逐條列出「看起來怪但不是矛盾」的那幾組
+   * （沒走到第一級 + 結構失效才出、沒鎖 + 沒留 runner、鎖了 + 沒留 runner、
+   * 第一級沒鎖 + 第二級鎖了、兩級都沒走到），
    * 它們每一組都是說得通的回報，不得被順手擋掉。
    *
    * @param {Object} rec 統一 store 裡的一筆
    * @returns {string|null} 衝突代碼，或 null
    */
   function runnerLedgerConflict(rec) {
-    if (!rec || rec.runnerOutcome !== 'still_running') return null;
-    var r = rec.tradeResult;
-    var closedResult = r === 'profit_taken' || r === 'stopped_out' || r === 'scratch';
-    var hasClosedAt = typeof rec.closedAt === 'number' && isFinite(rec.closedAt);
-    return closedResult || hasClosedAt ? 'still_running_but_closed' : null;
+    if (!rec) return null;
+    if (rec.runnerOutcome === 'still_running') {
+      var r = rec.tradeResult;
+      var closedResult = r === 'profit_taken' || r === 'stopped_out' || r === 'scratch';
+      var hasClosedAt = typeof rec.closedAt === 'number' && isFinite(rec.closedAt);
+      if (closedResult || hasClosedAt) return 'still_running_but_closed';
+    }
+    // 🔴 兩欄都要**答過**才算矛盾。第一級沒答是「他沒告訴我們」，
+    //    跟任何事都不矛盾。
+    if (rec.firstLevelLock === 'never_reached'
+      && rec.secondLevelLock !== undefined && rec.secondLevelLock !== null
+      && rec.secondLevelLock !== 'never_reached') {
+      return 'second_level_without_first';
+    }
+    return null;
   }
 
   /** 衝突的人話。只說發生了什麼，不說誰錯。 */
   var RUNNER_LEDGER_CONFLICT_ZH = {
     still_running_but_closed: '這一筆同時說「還在跑」和「已經結束」—— 兩件事不會同時成立',
+    second_level_without_first: '這一筆說沒走到第一級，又在第二級留了答案 —— 第二級在第一級之外，兩件事不會同時成立',
   };
 
   /**
@@ -1263,14 +1313,14 @@
    * 「沒答」，不是回到某個預設值。
    *
    * @param {Object} rec 統一 store 裡的一筆
-   * @param {string} field `firstLevelLock` 或 `runnerOutcome`
+   * @param {string} field `RUNNER_LEDGER_FIELDS` 裡的欄位名
    * @param {string} value 該欄的合法值
    * @returns {Object|null} 要套的欄位，或不適用時 `null`
    */
   function runnerLedgerPatch(rec, field, value) {
     if (!allowsRunnerLedger(rec)) return null;
     if (RUNNER_LEDGER_FIELDS.indexOf(field) === -1) return null;
-    var allowed = field === 'firstLevelLock' ? FIRST_LEVEL_LOCKS : RUNNER_OUTCOMES;
+    var allowed = RUNNER_LEDGER_VALUES[field];
     if (allowed.indexOf(value) === -1) return null;
     var patch = {};
     patch[field] = rec[field] === value ? null : value;
@@ -1284,13 +1334,12 @@
    * 兩個地方有兩種講法」，而這個 repo 為那件事付過學費（收束頁與詳情頁
    * 的「等待」曾經是兩個不同的量）。
    *
-   * @param {string} field `firstLevelLock` 或 `runnerOutcome`
+   * @param {string} field `RUNNER_LEDGER_FIELDS` 裡的欄位名
    * @param {string} value 該欄的值
    * @returns {string|null} 畫面上的字，認不得就是 `null`
    */
   function runnerLedgerLabel(field, value) {
-    var chips = field === 'firstLevelLock' ? FIRST_LEVEL_CHIPS
-      : field === 'runnerOutcome' ? RUNNER_OUTCOME_CHIPS : [];
+    var chips = RUNNER_LEDGER_CHIPS[field] || [];
     for (var i = 0; i < chips.length; i += 1) {
       if (chips[i].value === value) return chips[i].label;
     }
@@ -1736,8 +1785,10 @@
     resolveDayCadence: resolveDayCadence,
     load: load,
     FIRST_LEVEL_LOCKS: FIRST_LEVEL_LOCKS,
+    SECOND_LEVEL_LOCKS: SECOND_LEVEL_LOCKS,
     RUNNER_OUTCOMES: RUNNER_OUTCOMES,
     FIRST_LEVEL_CHIPS: FIRST_LEVEL_CHIPS,
+    SECOND_LEVEL_CHIPS: SECOND_LEVEL_CHIPS,
     RUNNER_OUTCOME_CHIPS: RUNNER_OUTCOME_CHIPS,
     RUNNER_LEDGER_FIELDS: RUNNER_LEDGER_FIELDS,
     RUNNER_LEDGER_CONFLICT_ZH: RUNNER_LEDGER_CONFLICT_ZH,
