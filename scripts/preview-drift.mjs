@@ -263,7 +263,7 @@ console.log('\n── Runner 帳本：鏡射常數 ──');
 const RUNNER_TS = read('domain/src/contracts/runner-ledger.ts');
 const RUNNER_MIRROR = read('apps/preview/decision-outcome.js');
 
-for (const name of ['FIRST_LEVEL_LOCKS', 'RUNNER_OUTCOMES']) {
+for (const name of ['FIRST_LEVEL_LOCKS', 'SECOND_LEVEL_LOCKS', 'RUNNER_OUTCOMES']) {
   const ts = stringArrayConst(RUNNER_TS, name);
   checkTruthy(`${name} 在 domain 讀得到（讀不到的話下一條會拿兩個 null 互相比而全綠）`,
     Array.isArray(ts) && ts.length > 0, `ts=${JSON.stringify(ts)}`);
@@ -289,6 +289,7 @@ function chipValues(src, name) {
 //    那個值就永遠沒有人能選 —— 契約照樣認得它，測試照樣綠。
 for (const [chips, values] of [
   ['FIRST_LEVEL_CHIPS', 'FIRST_LEVEL_LOCKS'],
+  ['SECOND_LEVEL_CHIPS', 'SECOND_LEVEL_LOCKS'],
   ['RUNNER_OUTCOME_CHIPS', 'RUNNER_OUTCOMES'],
 ]) {
   const expect = stringArrayConst(RUNNER_TS, values);
@@ -297,6 +298,31 @@ for (const [chips, values] of [
   check(`🔴 ${chips} 剛好 ${expect ? expect.length : '?'} 顆、覆蓋 ${values}（不多不少、同順序）`,
     chipValues(RUNNER_MIRROR, chips), expect);
 }
+
+// 🔴 兩級的值是**兩份字面量**（契約檔說明了為什麼不能 alias）。domain 那一側
+//    有單元測試釘住，這裡釘鏡射那一側 —— 兩份都漂了才會全綠的情況不存在。
+check('🔴 鏡射裡第二級的值跟第一級逐字相同',
+  stringArrayConst(RUNNER_MIRROR, 'SECOND_LEVEL_LOCKS'),
+  stringArrayConst(RUNNER_MIRROR, 'FIRST_LEVEL_LOCKS'));
+
+// 🔴 成對的第三半：`RUNNER_LEDGER_FIELDS` 是寫入與清除走的那份清單。
+//    欄位少一個，那一欄就永遠寫不進去（`runnerLedgerPatch` 直接回 null），
+//    而晶片照樣畫得出來、照樣點得下去 —— 畫面上完全正常。
+check('🔴 RUNNER_LEDGER_FIELDS 剛好涵蓋那三欄（不多不少、同順序）',
+  stringArrayConst(RUNNER_MIRROR, 'RUNNER_LEDGER_FIELDS'),
+  ['firstLevelLock', 'secondLevelLock', 'runnerOutcome']);
+
+// 🔴 第二級的字不得跟第一級共用（兩列會讀起來像同一題問了兩次）。
+checkTruthy('🔴 第二級的晶片文案跟第一級不重疊',
+  (() => {
+    const grab = (name) => [...(RUNNER_MIRROR.slice(RUNNER_MIRROR.indexOf(`var ${name}`))
+      .split(']')[0].matchAll(/label: '([^']+)'/g))].map((m) => m[1]);
+    const a1 = grab('FIRST_LEVEL_CHIPS');
+    const b1 = grab('SECOND_LEVEL_CHIPS');
+    // 「沒鎖」兩列共用是刻意的（同一個動作的同一句事實）；另外兩顆不得重複。
+    return a1.length === 3 && b1.length === 3
+      && a1.filter((x) => b1.includes(x)).length === 1;
+  })());
 
 // 🔴 合規邊界也是機械性的：這兩欄不得被聚合成任何數字。
 //    「對齊率」那一格退場過一次（方法論 §10 第 7 項），不得從鏡射這一側回來。
