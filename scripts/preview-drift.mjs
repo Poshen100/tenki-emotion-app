@@ -287,12 +287,16 @@ function chipValues(src, name) {
 
 // 🔴 成對的那一半：常數一致**不代表畫面上答得出每一個值**。晶片清單漏一顆，
 //    那個值就永遠沒有人能選 —— 契約照樣認得它，測試照樣綠。
-check('🔴 第一級那三顆晶片剛好覆蓋 FIRST_LEVEL_LOCKS（不多不少、同順序）',
-  chipValues(RUNNER_MIRROR, 'FIRST_LEVEL_CHIPS'),
-  stringArrayConst(RUNNER_TS, 'FIRST_LEVEL_LOCKS'));
-check('🔴 runner 那四顆晶片剛好覆蓋 RUNNER_OUTCOMES（不多不少、同順序）',
-  chipValues(RUNNER_MIRROR, 'RUNNER_OUTCOME_CHIPS'),
-  stringArrayConst(RUNNER_TS, 'RUNNER_OUTCOMES'));
+for (const [chips, values] of [
+  ['FIRST_LEVEL_CHIPS', 'FIRST_LEVEL_LOCKS'],
+  ['RUNNER_OUTCOME_CHIPS', 'RUNNER_OUTCOMES'],
+]) {
+  const expect = stringArrayConst(RUNNER_TS, values);
+  // ⚠️ 顆數從 domain 那一側算出來，不寫死：加一個值的那天，寫死的
+  //    「四顆」會變成一句謊，而它就印在**檢查覆蓋**的那條訊息上。
+  check(`🔴 ${chips} 剛好 ${expect ? expect.length : '?'} 顆、覆蓋 ${values}（不多不少、同順序）`,
+    chipValues(RUNNER_MIRROR, chips), expect);
+}
 
 // 🔴 合規邊界也是機械性的：這兩欄不得被聚合成任何數字。
 //    「對齊率」那一格退場過一次（方法論 §10 第 7 項），不得從鏡射這一側回來。

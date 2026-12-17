@@ -121,6 +121,39 @@ describe('唯一站得住的那個矛盾', () => {
   });
 });
 
+describe('trailed_out —— 移動停利是第三種出場原因（2026-12-17）', () => {
+  it('它是契約認得的值，而且排在 structure_failed 與 cut_early 中間', () => {
+    expect(isRunnerOutcome('trailed_out')).toBe(true);
+    expect(RUNNER_OUTCOMES.indexOf('trailed_out'))
+      .toBe(RUNNER_OUTCOMES.indexOf('structure_failed') + 1);
+    expect(RUNNER_OUTCOMES.indexOf('trailed_out'))
+      .toBeLessThan(RUNNER_OUTCOMES.indexOf('cut_early'));
+  });
+
+  it('🔴 三種出場原因是三個**不同**的值，不得被折成同一個', () => {
+    // 它存在的全部理由：在這之前移動停利出場只能二選一塞進另外兩個，
+    // 而那兩個的差別正是 day-cadence 註解裡寫明承重的那一行。
+    const exits = ['structure_failed', 'trailed_out', 'cut_early'];
+    expect(new Set(exits).size).toBe(3);
+    for (const v of exits) expect(isRunnerOutcome(v)).toBe(true);
+  });
+
+  it('它照樣過得了「沒答就是沒有這一欄」那條線', () => {
+    expect(readRunnerLedger({ runnerOutcome: 'trailed_out' }))
+      .toEqual({ runnerOutcome: 'trailed_out' });
+    expect('runnerOutcome' in readRunnerLedger({})).toBe(false);
+  });
+
+  it('🔴 它不是「還在跑」，所以跟已結束的結果不衝突', () => {
+    // `still_running` 才會跟 closedAt／已結束的結果打架。移動停利出場
+    // 本來就是已經出場了 —— 拿它去報 profit_taken 完全說得通。
+    expect(runnerLedgerConflict(
+      { runnerOutcome: 'trailed_out' },
+      { tradeResult: 'profit_taken', closedAt: 1 },
+    )).toBeNull();
+  });
+});
+
 describe('合規邊界', () => {
   it('🔴 這份契約不得輸出任何分數／比率／連續天數', () => {
     // 這條是機械性的：以後有人加一個 `alignmentRate()` 進來，它會紅。

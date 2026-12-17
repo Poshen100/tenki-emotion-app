@@ -49,9 +49,31 @@ export type FirstLevelLock = typeof FIRST_LEVEL_LOCKS[number];
  * levels — a plan, not an omission), and `still_running` is what makes this
  * contract reportable **before** the trade is over, which is the normal case:
  * the decision window closes in half an hour, the position can run for days.
+ *
+ * 🔴 The first three are **three different causes of the same exit**, ordered
+ * by how much of it was the trader's own hand:
+ *   - `structure_failed` — the structure broke and took the runner out. The
+ *     method's own exit.
+ *   - `trailed_out` — a trailing stop the trader had moved up took it out.
+ *     His hand set the level; the market chose the moment.
+ *   - `cut_early` — he closed it while the structure was still intact.
+ *
+ * `trailed_out` was added 2026-12-17 because without it the method's most
+ * common good-day exit had **no honest answer**: the trader who trailed out
+ * had to pick between "the structure failed" (false — it hadn't) and "I cut
+ * it early" (false — a stop took him out). Forcing that choice corrupted the
+ * one distinction `policies/day-cadence.ts` calls load-bearing, because
+ * `cut_early` vs `structure_failed` is the green-to-red entrance.
+ *
+ * ⚠️ It deliberately does NOT get its own day-cadence state. `resolveWinState`
+ * only promotes the two outcomes that say **where the runner is**, and a
+ * trailing stop is the trader's own decision, not the structure evicting him —
+ * so it falls through to the locked side (`stop_after_win`) and the alert
+ * collapse stays exactly as it was. See that file's fall-through comment.
  */
 export const RUNNER_OUTCOMES = [
   'structure_failed',
+  'trailed_out',
   'cut_early',
   'still_running',
   'no_runner',

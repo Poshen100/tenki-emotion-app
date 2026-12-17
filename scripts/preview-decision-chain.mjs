@@ -1635,6 +1635,20 @@ console.log('\n── 到了停手點就收摺 ──');
     ['可以', '再做', '還能', '允許', '建議', '解除'].filter((w) => (stoppedLine || '').includes(w)),
     []);
 
+  // ⑨ 🔴 移動停利出場 → **仍然**收摺（2026-12-17 第五顆晶片）。
+  //    它跟 ⑦ 只差一顆晶片，而行為必須完全相反：那個停損是他自己挪上去的，
+  //    他的規則講的是結構。放開收摺＝在方法說「坐著別動」的那一天把快訊推回去。
+  //    ⚠️ 這一條跟 ⑦ 配成一對才有意義 —— 單獨驗任一邊，都看不出鏡射把
+  //    `trailed_out` 寫到哪一側。
+  const trailed = await fireWith([rec(-2 * H, 'profit_taken', 'trailed_out')]);
+  check('🔴 移動停利出場 → 仍然收摺（跟 ⑦ 只差一顆晶片，行為相反）',
+    trailed.panelOpen, false);
+  checkTruthy(`晶片說的是贏停那句，不是 runner 那兩句（實際：${JSON.stringify(trailed.chips)}）`,
+    trailed.chips.length === 1 && trailed.chips[0].text.includes('上一筆達到目標')
+    && !trailed.chips[0].text.includes('runner'));
+  checkTruthy('🔴 而且照樣給得出一條路（收摺買摩擦，不是封鎖）',
+    trailed.chips[0] && trailed.chips[0].text.includes('仍要查看'));
+
   // ⑧ 🔴 「沒答」的贏停逐字不變 —— 由 ① 覆蓋（`rec()` 不給第三欄就不寫這一欄）。
   //    這一刀對既有紀錄必須是零影響，而 ① 正是既有紀錄的形狀。
 
@@ -2553,16 +2567,22 @@ console.log('\n── Runner 帳本（Session 詳情）──');
   check('🔴 進場那一筆 → 兩列都長出來', entered.shown, true);
   check('第一級那一列是共用模組的三顆（這一頁不自己寫清單）',
     entered.first.map((c) => c.value), ['locked', 'not_locked', 'never_reached']);
-  check('runner 那一列是共用模組的四顆',
+  check('runner 那一列是共用模組的五顆（順序＝越來越是他自己的手）',
     entered.runner.map((c) => c.value),
-    ['structure_failed', 'cut_early', 'still_running', 'no_runner']);
+    ['structure_failed', 'trailed_out', 'cut_early', 'still_running', 'no_runner']);
   check('🔴 沒答的時候一顆都不是選中的（不給預設值）',
     entered.first.concat(entered.runner).filter((c) => c.picked), []);
-  // 🔴 一根手指答得完的前提：四顆晶片不得溢出，而且要排成兩列。
-  check('🔴 四顆晶片都在容器裡（390px 下不得溢出）',
+  // 🔴 一根手指答得完的前提：每一顆晶片都不得溢出，而且不得擠成一排。
+  // ⚠️ 顆數從畫面上量到的那一列算出來，不寫死 —— 2026-12-17 加第五顆時，
+  //    寫死「四顆」的那兩條訊息會在它們**正確地變紅**的同時變成謊話。
+  check(`🔴 那 ${entered.runner.length} 顆晶片都在容器裡（390px 下不得溢出）`,
     entered.runner.filter((c) => c.right > entered.wrapRight + 1), []);
-  check('🔴 而且排成 2×2（擠成一排每顆只剩 ~85px）',
-    new Set(entered.runner.map((c) => c.top)).size, 2);
+  check('🔴 而且是 2 欄排下來（擠成一排每顆只剩 ~85px）',
+    new Set(entered.runner.map((c) => c.top)).size,
+    Math.ceil(entered.runner.length / 2));
+  // 🔴 第五顆住在自己那一列、左邊那一格：它不得比別人矮，也不得被切掉。
+  check('🔴 每一顆的高度一致（最後一顆沒有被壓扁或換行撐高）',
+    new Set(entered.runner.map((c) => c.h)).size, 1);
   check('🔴 文案不得評價，也不得出現任何百分比',
     /應該|建議|沒守|違規|失誤|%/.test(entered.blockText), false);
   check('說得出可以不答', /沒答也可以/.test(entered.blockText), true);
