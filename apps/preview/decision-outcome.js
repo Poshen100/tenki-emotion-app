@@ -1167,7 +1167,13 @@
   //    `docs/TRADING-METHODOLOGY.md` §10 第 7 項，不得從這裡回來）。
 
   var FIRST_LEVEL_LOCKS = ['locked', 'not_locked', 'never_reached'];
-  var RUNNER_OUTCOMES = ['structure_failed', 'cut_early', 'still_running', 'no_runner'];
+  var RUNNER_OUTCOMES = [
+    'structure_failed',
+    'trailed_out',
+    'cut_early',
+    'still_running',
+    'no_runner',
+  ];
 
   /**
    * 第一級鎖利那一題的三顆晶片。
@@ -1183,14 +1189,20 @@
   ];
 
   /**
-   * runner 結局那一題的四顆晶片。
+   * runner 結局那一題的五顆晶片。
    *
-   * 🔴 前兩顆刻意是**同一個軸上的兩句事實**（出場當下結構還在不在），
+   * 🔴 前三顆刻意是**同一個軸上的三句事實** —— 出場是誰的手 ——
    *    不是「守紀律／沒守紀律」。方法論的原話是「提早砍 runner」，
    *    但畫面上不用那個帶評價的動詞 —— 紀錄是他的日誌，不是成績單。
+   *    順序是「越來越是他自己的手」：結構把他帶出場 → 他自己挪上去的
+   *    停利把他帶出場 → 他直接出場。
+   * 🔴 `trailed_out` 2026-12-17 補上：在那之前，最常見的那種好日出場
+   *    只能二選一塞進旁邊兩顆，而那兩顆的差別是 `day-cadence` 唯一真的
+   *    在用的區分。少一顆晶片的代價不是「少一個選項」，是另外兩顆變髒。
    */
   var RUNNER_OUTCOME_CHIPS = [
     { value: 'structure_failed', label: '結構失效才出' },
+    { value: 'trailed_out', label: '移動停利出場' },
     { value: 'cut_early', label: '結構還在就出了' },
     { value: 'still_running', label: '還在跑' },
     { value: 'no_runner', label: '沒留 runner' },
