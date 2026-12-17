@@ -629,7 +629,10 @@ for (const W of [390, 320]) {
     // MANCINI_FBD 四個標籤裡最長的那幾個，六顆不同時間（> 上限，一定要截）
     sess.events = [62, 185, 402, 733, 980, 1255].map((t, i) => ({
       t, type: 'mark', phase: null,
-      labelId: 'X' + i, label: ['等到了', '條件變了', '想提前動', '先不動', '條件變了', '想提前動'][i],
+      // ⚠️ `Acceptance` 是這組裡**最寬**的（10 個拉丁字 > 3 個漢字），所以
+      //    2026-12-15 改名之後最壞形換人了 —— fixture 跟著換，否則這條斷言
+      //    守的是一個已經不是最壞的形狀（PLAYBOOK：上限類斷言要用最長形）。
+      labelId: 'X' + i, label: ['Acceptance', '條件變了', '想提前動', 'Acceptance', '條件變了', '想提前動'][i],
     }));
     sess.marks = sess.events.length;
     window.nextState();                      // 打開判定列（會重畫回讀列）
@@ -691,6 +694,9 @@ console.log('\n── 決策軌跡（Session Detail）──');
       { symbol: 'Mancini FBD', templateId: 'MANCINI_FBD', outcomeTag: 'timed_out', contextTag: null,
         reachedReadiness: true, durationSec: 180, marks: 3, ts: now - 3600e3, source: 'v6',
         events: [
+          // ⚠️ 這一顆刻意留著舊字「等到了」—— 它是一筆 **2026-12-15 改名之前**
+          //    的紀錄（`WAITED` 的字那天改成 `Acceptance`）。下面有一條斷言
+          //    守著它不得被改寫：紀錄存的是當時那個字，不是現在的字。
           { t: 18, type: 'mark', phase: 'Observe', labelId: 'WAITED', label: '等到了', band: 'clear', confidence: 'high', readingTs: now - 3900e3, staleAtDecision: false },
           { t: 90, type: 'mark', phase: 'Lock', labelId: null, label: null, band: null, confidence: null, readingTs: null, staleAtDecision: null },
           { t: 171, type: 'mark', phase: 'Extended', labelId: 'HOLD', label: '先不動', band: 'strain', confidence: 'low', readingTs: now - 3900e3, staleAtDecision: true },
@@ -738,6 +744,11 @@ console.log('\n── 決策軌跡（Session Detail）──');
       return list.getBoundingClientRect().bottom > card.getBoundingClientRect().bottom + 1;
     })(),
     states: [...document.querySelectorAll('#sdTpList .state')].map((s) => s.textContent),
+    // 舊紀錄那幾顆標籤印出來的字（改名前存的就該印改名前的字）。
+    // ⚠️ 量 `.tp-label` 的**第一個文字節點**，不是 `textContent` ——
+    //    `.phase` 那個 span 就住在同一個 div 裡，整串讀出來是「等到了Observe」。
+    labels: [...document.querySelectorAll('#sdTpList .sd-evt:not(.sd-evt-judgment) .tp-label')]
+      .map((n) => (n.firstChild ? n.firstChild.textContent : '')),
   }));
   check('軌上畫得出 3 顆節點', detail.nodes.length, 3);
   // x = t / durationSec：18/180 = 10%、90/180 = 50%、171/180 = 95%
@@ -745,6 +756,13 @@ console.log('\n── 決策軌跡（Session Detail）──');
   check('節點顏色吃帶位，沒讀數的是空心',
     detail.nodes.map((n) => n.cls), ['band-clear', 'no-reading', 'band-strain']);
   check('逐列軌跡有 3 列標記', detail.rows, 3);
+  // 🔴 改名不得回頭改寫歷史（founder 2026-12-15 把 `WAITED` 的字改成
+  //    `Acceptance`）。`pickTpLabel()` 存的是 `pendingTp.label = text` 逐字，
+  //    而且沒有任何地方由 `labelId` 反查回預設文字 —— 這條斷言就是在釘那件事。
+  //    他 12/15 之前標的那一顆，永遠該印著他當時真的看到的字。
+  check('🔴 改名前的紀錄照印舊字（存的是當時那個字）', detail.labels[0], '等到了');
+  check('🔴 而且畫面上一個 Acceptance 都沒有（改名不得回頭改寫歷史）',
+    detail.labels.filter((t) => t.indexOf('Acceptance') >= 0), []);
   // ── 軌跡的終點：判定本身（founder 2026-12-15）──
   // 在這之前「我標了什麼」與「我判了什麼」住在同一頁的兩張卡上，
   // 於是這條軌跡**沒有終點**：一串時刻之後，畫面不說它怎麼收的。

@@ -4055,7 +4055,7 @@ a.lab-wide{text-decoration:none}
       <div class="te-list" id="tplList"></div>
       <div class="te-field">
         <span>標籤文字</span>
-        <input type="text" id="tplText" maxlength="12" placeholder="例：等到了">
+        <input type="text" id="tplText" maxlength="12" placeholder="例：條件變了">
       </div>
       <div class="te-field">
         <span>出現在</span>
@@ -4571,7 +4571,17 @@ const TEMPLATES = {
 const TP_PRESETS = {
   CANSLIM_GS:      [{id:'MET', text:'條件到了'}, {id:'SHORT', text:'還差一項'}, {id:'EARLY', text:'想提前動'}, {id:'HOLD', text:'先不動'}],
   CANSLIM_HIGH_RS: [{id:'MET', text:'條件到了'}, {id:'SHORT', text:'還差一項'}, {id:'EARLY', text:'想提前動'}, {id:'HOLD', text:'先不動'}],
-  MANCINI_FBD:     [{id:'WAITED', text:'等到了'}, {id:'CHANGED', text:'條件變了'}, {id:'EARLY', text:'想提前動'}, {id:'HOLD', text:'先不動'}],
+  // 🔴 `WAITED` 的字是 `Acceptance`，不是「等到了」（founder 2026-12-15
+  //    「等到的是 Acceptance」）。理由是**同一個事件被命名兩次**：判定列上那一題
+  //    的第一顆晶片就叫 `Acceptance`（`FBD_CONFIRMATION_CHIPS`），而「等到了」
+  //    指的是同一件事。兩個名字並存，事後翻紀錄分不出他說的是哪一個。
+  //    ⚠️ 留 `Acceptance` 而不是留「等到了」：它是方法裡的專有名詞，而「等到了」
+  //       在 CANSLIM 模板下會指別的事（那裡是 `條件到了`）—— 同一顆標籤在不同
+  //       模板指不同的東西，正是這次要消掉的毛病。
+  //    ⚠️ **舊紀錄不會被改寫**，而且不該被改寫：`pickTpLabel()` 存的是
+  //       `pendingTp.label = text`（逐字），沒有任何地方由 `labelId` 反查回文字。
+  //       所以 12/15 之前標的那幾顆永遠寫著「等到了」—— 那是他當時真的看到的字。
+  MANCINI_FBD:     [{id:'WAITED', text:'Acceptance'}, {id:'CHANGED', text:'條件變了'}, {id:'EARLY', text:'想提前動'}, {id:'HOLD', text:'先不動'}],
   WORK_FOCUS:      [{id:'DRIFT', text:'分心了'}, {id:'BACK', text:'回到手上'}, {id:'STUCK', text:'卡住了'}, {id:'SWITCH', text:'想換一件事'}],
   HEALTH_STRESS:   [{id:'BODY', text:'身體有反應'}, {id:'EASE', text:'呼吸變順'}, {id:'LOOP', text:'念頭停不下'}, {id:'REL', text:'鬆開了'}],
   EXERCISE:        [{id:'HARD', text:'開始喘'}, {id:'RHYTHM', text:'找到節奏'}, {id:'STOP', text:'想停下來'}, {id:'THROUGH', text:'撐過去了'}],
