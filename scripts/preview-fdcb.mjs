@@ -3863,6 +3863,157 @@ for (const h of [700, 740, 844, 932]) {
   await page.close();
 }
 
+// ═════════════════════════════════════════════════
+// 🔴 今日節奏列 —— 獲利保護模式那一天唯一會說話的那一行
+//
+// `resolveDayCadence()` 七態從 2026-10-27 就算對了，但它只有兩個消費端：
+// 抵達面板的 `entryCadence` 與快訊收摺清單。而「持有 Runner、整天什麼都不做」
+// 那一天按定義**不會有新快訊通過收摺** —— 於是方法論裡最難守的那一天，
+// 今日面一句話都沒有（`docs/research/MANCINI-FLOW-2026-12.md` §4.1）。
+//
+// 這一組守三件事：
+//  (a) 七個狀態各印各的話，**逐字**（文案的正本在 domain，這裡不得有第二份）。
+//  (b) 不該出現的時候整列不在（fresh／只有略過／只有 no_entry）。
+//  (c) 它**沒有被蓋住**。這一條是用實測換來的：插進 `.snap` 會把後面每一個
+//      nth-child 往後推一格，而入場動畫的 `translateY(20px)` 於是留在這一列上，
+//      `.snap-track` 蓋掉它下緣 12px —— 四條 nth-child 規則一條都沒紅。
+// ═════════════════════════════════════════════════
+{
+  console.log('\n── 今日節奏列：七態、逐字、不得被蓋住 ──');
+  const page = await openV3(844);
+
+  const REC = { symbol: 'ES1!', templateId: 'MANCINI_FBD', source: 'alert',
+    outcomeTag: 'judged_entered', durationSec: 9, marks: 0, events: [], reachedReadiness: null };
+  // 種紀錄 → 切出去再切回來（`renderHeroReading()` 是今日面的重算入口）→ 讀那一列。
+  const show = (recs) => page.evaluate(async (payload) => {
+    const now = Date.now();
+    localStorage.setItem('tenki.alert.outcomes.v1', JSON.stringify(
+      payload.map((r) => Object.assign({}, r, { ts: now - r.agoSec * 1000 }))));
+    window.goTab('session'); window.goTab('today');
+    await new Promise((r) => setTimeout(r, 60));
+    const row = document.getElementById('dayCadence');
+    const txt = document.getElementById('dayCadenceText');
+    return { hidden: !row || row.hidden, text: txt ? txt.textContent : null,
+      color: txt ? getComputedStyle(txt).color : null };
+  }, recs);
+
+  // ── (b) 不該出現的三種 ──
+  check('🔴 今天什麼都沒有：整列不在', (await show([])).hidden, true);
+  check('🔴 只有略過：整列不在（略過不消耗節奏）',
+    (await show([{ agoSec: 100, symbol: 'ES1!', outcomeTag: 'alert_dismissed' }])).hidden, true);
+  check('🔴 只有「不成立·我不做」：整列不在（紀律不是交易）',
+    (await show([Object.assign({}, REC, { agoSec: 100, tradeResult: 'no_entry' })])).hidden, true);
+
+  // ── (a) 七態逐字 ──
+  const WIN = (runnerOutcome) => [Object.assign({}, REC,
+    { agoSec: 100, tradeResult: 'profit_taken' }, runnerOutcome ? { runnerOutcome } : {})];
+  const cases = [
+    ['stop_after_win', WIN(null), '今天第 1 筆 · 上一筆達到目標'],
+    ['holding_runner', WIN('still_running'), '今天第 1 筆 · runner 還在跑'],
+    ['runner_stopped', WIN('structure_failed'), '今天第 1 筆 · runner 結構失效才出'],
+    ['second_chance', [Object.assign({}, REC, { agoSec: 100, tradeResult: 'stopped_out' })],
+      '今天第 1 筆 · 已收束'],
+    ['circuit_break', [Object.assign({}, REC, { agoSec: 200, tradeResult: 'stopped_out' }),
+      Object.assign({}, REC, { agoSec: 100, tradeResult: 'stopped_out' })],
+      '今天 2 筆 · 兩筆都觸及保護價'],
+    ['day_complete', [Object.assign({}, REC, { agoSec: 200, tradeResult: 'profit_taken' }),
+      Object.assign({}, REC, { agoSec: 100, tradeResult: 'stopped_out' })],
+      '今天已完成 2 筆'],
+  ];
+  for (const [name, recs, want] of cases) {
+    const got = await show(recs);
+    check(`🔴 ${name} 逐字`, got.text, want);
+    check(`${name} 是中性色（不得穿帶位色）`, got.color, 'rgb(177, 188, 206)');
+  }
+
+  // 🔴 `cut_early` 落在**鎖住**那一側 —— 他自己砍掉的 runner 不得被說成
+  //    「結構失效才出」。那個差別就是 day-cadence.ts 註解裡的綠轉紅入口。
+  check('🔴 自己砍掉的 runner 退回 stop_after_win，不得講成結構失效',
+    (await show(WIN('cut_early'))).text, '今天第 1 筆 · 上一筆達到目標');
+  check('🔴 沒答 runner 的那一筆也退回 stop_after_win（absence 不是值）',
+    (await show(WIN(null))).text, '今天第 1 筆 · 上一筆達到目標');
+
+  await page.close();
+}
+
+{
+  console.log('\n── 今日節奏列：最長形不得被蓋住、不得換行 ──');
+  // 最長形＝`runner_stopped`（「今天第 1 筆 · runner 結構失效才出」，混中英最寬）。
+  // ⚠️ 入場動畫是 1.0s 延遲 + 0.6s —— 幾何要等它落定才量，不然量到的是
+  //    translateY(20px) 那一格（這一條就是這樣被抓到的）。
+  for (const width of [320, 390]) {
+    const page = await openV3(844, { width });
+    await page.evaluate(() => {
+      const now = Date.now();
+      localStorage.setItem('tenki.alert.outcomes.v1', JSON.stringify([{
+        symbol: 'ES1!', templateId: 'MANCINI_FBD', source: 'alert', outcomeTag: 'judged_entered',
+        durationSec: 9, marks: 0, events: [], reachedReadiness: null,
+        ts: now - 100e3, tradeResult: 'profit_taken', runnerOutcome: 'structure_failed' }]));
+      window.goTab('session'); window.goTab('today');
+    });
+    await page.waitForTimeout(2200);
+    const geo = await page.evaluate(() => {
+      const row = document.getElementById('dayCadence');
+      const txt = document.getElementById('dayCadenceText');
+      const track = document.querySelector('#today-screen .snap-track');
+      const r = row.getBoundingClientRect();
+      const tr = txt.getBoundingClientRect();
+      const hit = document.elementFromPoint(tr.left + tr.width / 2, tr.top + tr.height / 2);
+      return {
+        lines: txt.getClientRects().length,
+        overflowX: row.scrollWidth > row.clientWidth,
+        pageOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+        covered: !(hit === txt || txt.contains(hit)),
+        hit: hit ? hit.tagName + '.' + String(hit.className).split(' ')[0] : null,
+        gapToTrack: Math.round(track.getBoundingClientRect().top - r.bottom),
+        transform: getComputedStyle(row).transform,
+      };
+    });
+    check(`🔴 ${width}px 最長形只有 1 行`, geo.lines, 1);
+    check(`${width}px 不得橫向溢出`, geo.overflowX, false);
+    check(`${width}px 整頁不得橫向溢出`, geo.pageOverflow, false);
+    check(`🔴 ${width}px 文字沒有被蓋住（實際命中 ${geo.hit}）`, geo.covered, false);
+    check(`🔴 ${width}px 入場動畫落定後不得殘留位移`, geo.transform, 'matrix(1, 0, 0, 1, 0, 0)');
+    checkTruthy(`${width}px 與輪播之間留著 flex gap（實際 ${geo.gapToTrack}px）`,
+      geo.gapToTrack >= 6);
+
+    // 🔴 插進 `.snap` 會把 nth-child 全部往後推一格。實測 `.snap-dots` 從 1.45s
+    //    掉到 0s（圓點比卡片還早出現）而四條 nth-child 規則一條都沒紅 ——
+    //    所以現在用 class 釘住，這一條守住它不再漂走。
+    const delays = await page.evaluate(() => {
+      const d = (sel) => getComputedStyle(document.querySelector('#today-screen ' + sel)).animationDelay;
+      return { coach: d('.coach-card'), cadence: d('.day-cadence'), track: d('.snap-track'),
+        note: d('.vitals-demo-note'), dots: d('.snap-dots') };
+    });
+    check(`🔴 ${width}px 入場節奏沒有被這一列往後推`, delays,
+      { coach: '1s', cadence: '1s', track: '1.15s', note: '1.3s', dots: '1.45s' });
+    await page.close();
+  }
+}
+
+{
+  console.log('\n── 今日節奏列：同一頁判定完就更新，不必切分頁 ──');
+  // 🔴 `endDecision` 先 `saveV6Outcome` 才 `setState('complete')`，而使用者就停在
+  //    今日面 —— 不在 setState 重算，那一行要等他切出去再切回來才會出現。
+  const page = await openV3(844, { discipline: true, lastTemplate: 'MANCINI_FBD' });
+  check('守望模式真的開著', await page.evaluate(() => !!(window.watchMode && window.watchMode())), true);
+  const before = await page.evaluate(() => document.getElementById('dayCadence').hidden);
+  check('判定之前：整列不在', before, true);
+  await page.evaluate(() => { window.setState('ready'); window.setState('running'); });
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.judgeWatch('entered'));
+  await page.waitForTimeout(500);
+  const after = await page.evaluate(() => ({
+    hidden: document.getElementById('dayCadence').hidden,
+    text: document.getElementById('dayCadenceText').textContent,
+    tab: document.querySelector('.screen.active').id,
+  }));
+  check('🔴 判定之後同一頁就印出來了（沒有切過分頁）', after.hidden, false);
+  check('🔴 而且印的是 pending 那一格的話', after.text, '今天第 1 筆 · 已收束');
+  check('全程停在今日面', after.tab, 'today-screen');
+  await page.close();
+}
+
 await browser.close();
 server.close();
 console.log(failed === 0 ? '\n🟢 全綠' : `\n🔴 ${failed} 條失敗`);

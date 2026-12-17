@@ -852,3 +852,46 @@ founder 貼了同一張表的另一個版本（Mancini 原文的譯寫，含「�
     ⚠️ **還沒做的**：`planLineId` 進紀錄（分得出「同一個做法第二次」與
     「另一個做法」）仍然延後 —— 它的消費端是縱向統計，而統計是刀 3。
     在那之前不得從這一塊產生任何跨紀錄的句子或數字。
+
+14. ✅ **獲利保護模式那一天，今日面終於會說話（2026-12-17，缺口 D）**
+
+    founder 2026-12-17 貼進整份「星期三早上／獲利保護模式／每日模板」並問
+    商業價值有沒有對應。對照完整條動線（`docs/research/MANCINI-FLOW-2026-12.md`）
+    之後，最重的那一格不是「少記了什麼」，是**算對了卻沒有人讀**：
+
+    `resolveDayCadence()` 七態從 2026-10-27 就接完了，獲利保護模式那張表的
+    每一格都對得上（`holding_runner` / `runner_stopped` / `second_chance` /
+    `circuit_break`）。但它只有兩個消費端 —— 抵達面板的 `entryCadence`
+    與快訊收摺清單。而「持有 Runner、整天什麼都不做」那一天**按定義不會有
+    新快訊通過收摺**。實測 `apps/preview/v6/index.html` 整份檔案只用了
+    `resolveTradingDayKey`，從來沒有呼叫過 `resolveDayCadence`。
+
+    結果：他最該被支撐的那一天，打開 App 看到的是一個沒有今日脈絡的畫面。
+
+    🔴 **逐字讀回 `contextZh`，不得有第二份文案。** 正本在
+    `domain/src/policies/day-cadence.ts`，已過合規層，domain 與鏡射層各有測試。
+    兩份一定會漂開。
+
+    🔴 **陳述事實，不是指示。**「今天第 1 筆 · 已收束」不得被讀成
+    「可以再做一筆」（`day-cadence.ts` 為 `runner_stopped` 寫過同一條紅線）。
+    這一列沒有動作鍵、沒有語意色、不可點。
+
+    🔴 **`fresh` 整列隱藏。** 它只說得出「今天還沒有進場的紀錄」—— 在落地頁
+    放一行空日子的宣告沒有價值，而且那正是催辦的形狀（CLAUDE.md 2026-12-15
+    北極星硬規則）。
+
+    🔴 **不過濾紀錄。** `resolveDayCadence()` 靠 `tradeResult: null` 結構性就
+    看不到略過那幾筆，先走一次 `decisionRecords()` 只會多一份會漂掉的判準
+    （`decision-alert.js` 那段「五支要過濾、這兩支不過濾」的註解）。
+
+    落點：`apps/preview/v6/index.html`（`renderDayCadence()`，掛在
+    `renderHeroReading()` 與 `setState()` 的收束轉換上）。
+    守門：`scripts/preview-fdcb.mjs`「今日節奏列」三段。
+
+    ⚠️ **這一刀順手修掉一個它自己製造的回歸**：插進 `.snap` 會把後面每一個
+    `nth-child` 往後推一格，實測 `.snap-dots` 的入場延遲從 1.45s 掉到 **0s**
+    （圓點比卡片還早出現），而那四條 `nth-child` 規則一條都沒紅。入場延遲
+    現在用 class 釘住。
+
+    ⚠️ **還沒做的**：缺口 A（`trailed_out`，移動停利是第五種 runner 結局）、
+    缺口 B（第二段鎖利 T2）。排序與理由在 `MANCINI-FLOW-2026-12.md` §3。
