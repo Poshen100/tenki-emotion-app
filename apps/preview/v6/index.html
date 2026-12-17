@@ -705,6 +705,13 @@ body{
    sample AND an enrollment baseline both exist — see stardust-scan-takeover.js) */
 .coach-text.coach-sub{margin-top:6px;font-size:12.5px;color:rgba(255,255,255,0.62)}
 
+/* 今日節奏列 —— 中性、無語意色、不可點。理由全文在 #dayCadence 的註解。
+   ⚠️ 不得用任何帶位色（gold/cyan/綠/燒橙）：它陳述的是「今天發生過什麼」，
+   不是一個好壞判斷，而這個產品的顏色會宣稱事實（VISUAL-DIRECTION §3）。 */
+.day-cadence{margin-top:10px;padding-left:11px;border-left:2px solid var(--n-700)}
+.day-cadence[hidden]{display:none}
+.dc-text{font-size:12.5px;line-height:1.6;color:var(--n-300);letter-spacing:0.01em}
+
 .card{
   background:linear-gradient(180deg, rgba(40,40,44,0.55) 0%, rgba(28,28,30,0.45) 100%);
   border:1px solid rgba(255,255,255,0.06);
@@ -3303,6 +3310,24 @@ a.lab-wide{text-decoration:none}
              #blinkInsight 是星塵收尾另外填的眨眼子句，不歸這裡管。 -->
         <div class="coach-card"><div class="coach-text" id="coachText">還沒有今天的讀數。到 Scan 掃一次，這裡就會依你的帶位給提示。</div><div class="coach-text coach-sub" id="blinkInsight" hidden></div></div>
 
+        <!-- ═══ 今日節奏 —— 獲利保護模式那一天唯一會說話的那一行 ═══
+             `resolveDayCadence()` 七態從 2026-10-27 就算對了，但它只有兩個消費端：
+             抵達面板的 `entryCadence`，與快訊收摺清單。而「持有 Runner、整天
+             什麼都不做」那一天按定義**不會有新快訊通過收摺** —— 於是方法論裡
+             最難守的那一天，今日面一句話都沒有
+             （`docs/research/MANCINI-FLOW-2026-12.md` §4.1）。
+             🔴 逐字印 `contextZh`，這裡**不得**自己寫第二套文案 —— 那一份已經
+                過合規層，而且 domain 與鏡射層各有測試釘著。兩份一定會漂開。
+             🔴 **陳述事實，不是指示。**「今天第 1 筆 · 已收束」不得被讀成
+                「可以再做一筆」（`day-cadence.ts` 為 `runner_stopped` 寫過同一條
+                紅線）。所以：不加動作鍵、不加語意色、不可點。
+             🔴 `fresh` 整列隱藏 —— 它只說得出「今天還沒有進場的紀錄」。在落地頁
+                放一行空日子的宣告沒有價值，而且那正是催辦的形狀
+                （CLAUDE.md 2026-12-15 北極星硬規則）。 -->
+        <div class="day-cadence" id="dayCadence" hidden>
+          <span class="dc-text" id="dayCadenceText"></span>
+        </div>
+
         <!-- Snapshot — peeking magnetic carousel: one group per swipe -->
         <div class="snap-track" id="snapTrack">
           <!-- Page 1: Cardiac (HR + HVR) -->
@@ -5123,6 +5148,10 @@ function setState(s){
   //    `renderHeroReading()` 上，而那支只在切到 today 分頁、開頁與掃描收尾時跑。
   //    於是 founder 在同一頁按下「開始」之後，那句話就一直留在畫面上。
   if(s === 'running' || prev === 'running') renderCoachLine();
+  // 🔴 收束那一刻紀錄已經寫進 store（`endDecision` 先 `saveV6Outcome` 才
+  //    `setState('complete')`），而使用者就停在今日面 —— 不在這裡重算，
+  //    那一行要等他切出去再切回來才會更新。
+  if(s === 'complete' || prev === 'running') renderDayCadence();
   // 環境層只在決策進行中亮起 —— 「選好了」還不是「正在做」。
   const phone = document.querySelector('.phone');
   if(phone) phone.classList.toggle('decision-live', s === 'running');
@@ -7118,6 +7147,35 @@ function renderCoachLine(){
     + (r.confidence === 'low' ? COACH_LOW_CONF_V6 : '');
 }
 
+/**
+ * 今日節奏列 —— 逐字讀回 `resolveDayCadence()` 的 `contextZh`。
+ *
+ * 🔴 **不過濾紀錄。** `resolveDayCadence()` 靠 `tradeResult: null` 結構性就看不到
+ *    略過那幾筆（`decision-alert.js` 那段「五支要過濾、這兩支不過濾」的註解）。
+ *    在這裡先走一次 `decisionRecords()` 不會讓它更乾淨，只會多一份會漂掉的判準。
+ * 🔴 `fresh` **隱藏整列**，不是印空字串 —— 空字串仍然留著左邊那條邊框線。
+ * 🔴 文案一個字都不在這支裡面。要改字去 `domain/src/policies/day-cadence.ts`
+ *    與它的鏡射，改完兩邊的測試都會講話。
+ *
+ * @returns {void}
+ */
+function renderDayCadence(){
+  const row = document.getElementById('dayCadence');
+  const txt = document.getElementById('dayCadenceText');
+  if(!row || !txt) return;
+  const C = window.TENKI_OUTCOME;
+  // 鏡射層沒載起來就當作沒有這一列 —— 不自己算一份備用的。
+  if(!C || typeof C.resolveDayCadence !== 'function'){
+    row.hidden = true; txt.textContent = ''; return;
+  }
+  const cadence = C.resolveDayCadence(loadOutcomes(), Date.now());
+  if(!cadence || cadence.state === 'fresh' || !cadence.contextZh){
+    row.hidden = true; txt.textContent = ''; return;
+  }
+  row.hidden = false;
+  txt.textContent = cadence.contextZh;
+}
+
 function scannerAvailableV6(){
   const S = window.TENKI_READINESS_SCAN;
   return !!(S && S.begin && S.isAvailable && S.isAvailable());
@@ -7133,6 +7191,7 @@ function renderHeroReading(){
   const confEl = document.getElementById('edgeConfidence');
   const r = loadReadingV6();
   renderCoachLine(); // 環與教練卡永遠同一筆讀數，不得各說各話
+  renderDayCadence(); // 今日節奏跟著今日面一起重算（讀數與決策是兩條線，各自讀自己的）
   if(!zoneEl) return false;
   if(!r){
     // 沒有讀數才留空槽 —— 這時候「—」是對的，它就是在說「還沒量」。
