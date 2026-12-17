@@ -400,6 +400,27 @@ describe('resolveDayCadence — fresh 的那一句不得否認已經存在的紀
     expect(none.contextZh).toBe(stoodDown.contextZh);
   });
 
+  it('🔴 移動停利出場停在鎖住那一側（2026-12-17）', () => {
+    // 它看起來最像 `structure_failed`（確實有一個停損把他帶出場），但那個
+    // 停損的位置是**他自己**挪上去的 —— 他的規則說的是結構，不是他的停損。
+    // 升級它就等於在方法說「坐著別動」的那一天放開快訊收摺。
+    const trailed = resolveDayCadence([win('trailed_out')], MORNING_ET);
+    expect(trailed.state).toBe('stop_after_win');
+    expect(trailed.contextZh).toBe(resolveDayCadence([win()], MORNING_ET).contextZh);
+    expect(trailed.contextZh).not.toContain('結構');
+    expect(trailed.contextZh).not.toContain('runner');
+  });
+
+  it('🔴 五個 runner 結局裡，只有兩個會換掉狀態', () => {
+    const states = (['structure_failed', 'trailed_out', 'cut_early',
+      'still_running', 'no_runner'] as const)
+      .map((o) => resolveDayCadence([win(o)], MORNING_ET).state);
+    expect(states).toEqual([
+      'runner_stopped', 'stop_after_win', 'stop_after_win',
+      'holding_runner', 'stop_after_win',
+    ]);
+  });
+
   it('🔴 那一句仍然只陳述事實，不下指示', () => {
     const line = resolveDayCadence([], MORNING_ET).contextZh;
     for (const word of ['可以', '應該', '建議', '請', '去', '最好']) {

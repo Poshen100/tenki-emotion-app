@@ -118,8 +118,8 @@ export function resolveTradingDayKey(nowMs: number): string {
  * Which flavour of the win-stop a winning first trade sits in.
  *
  * 🔴 Only the two outcomes that say **where the runner is** get their own
- * state. `cut_early`, `no_runner` and an **unreported** ledger all stay
- * `stop_after_win`, whose line claims nothing about a runner. Mapping them
+ * state. `trailed_out`, `cut_early`, `no_runner` and an **unreported** ledger
+ * all stay `stop_after_win`, whose line claims nothing about a runner. Mapping them
  * onto `holding_runner` would put 「runner 還在跑」 on screen for a runner he
  * closed himself, never had, or never told us about — `runner-ledger.ts`'s
  * "absence is not a value" applies to copy too, because a state's line is a
@@ -132,6 +132,12 @@ export function resolveTradingDayKey(nowMs: number): string {
  * ⚠️ `cut_early` staying locked is the load-bearing line: the rule says the
  * runner *stops out*, not that he cut it. That distinction is the green-to-red
  * entrance, and the existing field already tells the two apart.
+ *
+ * ⚠️ `trailed_out` (added 2026-12-17) stays locked for the same reason and it
+ * is the harder call: a trailing stop *did* take him out, so it looks like
+ * `structure_failed`. It is not — he chose where that stop sat, and his rule
+ * names the structure, not his own stop. Promoting it would release the alert
+ * collapse on a day the method says to sit still.
  *
  * @param runnerOutcome - The reported runner outcome, or undefined.
  * @returns The win-stop state this report supports.
