@@ -135,7 +135,7 @@ describe('trailed_out —— 移動停利是第三種出場原因（2026-12-17�
     // 而那兩個的差別正是 day-cadence 註解裡寫明承重的那一行。
     const exits = ['structure_failed', 'trailed_out', 'cut_early'];
     expect(new Set(exits).size).toBe(3);
-    exits.forEach((v) => expect(isRunnerOutcome(v)).toBe(true));
+    for (const v of exits) expect(isRunnerOutcome(v)).toBe(true);
   });
 
   it('它照樣過得了「沒答就是沒有這一欄」那條線', () => {
