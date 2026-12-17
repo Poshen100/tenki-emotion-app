@@ -3930,6 +3930,14 @@ for (const h of [700, 740, 844, 932]) {
   //    「結構失效才出」。那個差別就是 day-cadence.ts 註解裡的綠轉紅入口。
   check('🔴 自己砍掉的 runner 退回 stop_after_win，不得講成結構失效',
     (await show(WIN('cut_early'))).text, '今天第 1 筆 · 上一筆達到目標');
+  // 🔴 `trailed_out`（2026-12-17 新增的第五顆）停在**同一側**，而且是比較難的
+  //    那一格：確實有一個停損把他帶出場，所以它看起來最像 `structure_failed`，
+  //    但那個停損的位置是他自己挪上去的。升級它＝在方法說「坐著別動」的
+  //    那一天放開快訊收摺。這一條是它唯一真正會壞的地方。
+  check('🔴 移動停利出場停在鎖住那一側（不得被讀成結構失效）',
+    (await show(WIN('trailed_out'))).text, '今天第 1 筆 · 上一筆達到目標');
+  check('🔴 而且那一句裡不得出現「結構」或 runner（它不是 runner 狀態那兩句）',
+    /結構|runner/.test((await show(WIN('trailed_out'))).text), false);
   check('🔴 沒答 runner 的那一筆也退回 stop_after_win（absence 不是值）',
     (await show(WIN(null))).text, '今天第 1 筆 · 上一筆達到目標');
 
