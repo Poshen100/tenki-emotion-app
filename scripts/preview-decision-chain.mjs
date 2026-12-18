@@ -2502,7 +2502,7 @@ console.log('\n── 回報的觸發點：開頁與每一次寫入 ──');
 //     或退回某個預設值（那會把「他沒告訴我們」變成「他沒做」）
 //   · **衝突行不跟著重繪** —— 它吃的是旁邊那兩格剛剛改掉的 `tradeResult`，
 //     不重繪的話「還在跑 + 達到目標」要等重新開一次詳情才看得到
-//   · **四顆晶片擠成一排** —— 390px 下每顆只剩 ~85px，字疊成三行或溢出，
+//   · **晶片擠成一排** —— 390px 下每顆只剩 ~85px，字疊成三行或溢出，
 //     而「一根手指答得完」是這一層的設計前提
 console.log('\n── Runner 帳本（Session 詳情）──');
 {
@@ -2540,6 +2540,7 @@ console.log('\n── Runner 帳本（Session 詳情）──');
       h: Math.round(c.getBoundingClientRect().height),
     }));
     const wrap = document.getElementById('sdRunnerChips');
+    const wrap2 = document.getElementById('sdSecondLevelChips');
     const conflict = document.getElementById('sdRunnerConflict');
     return {
       shown: vis(rows),
@@ -2550,8 +2551,10 @@ console.log('\n── Runner 帳本（Session 詳情）──');
       //    改成「一律問」，18 條全綠）。
       ownGate: rows ? rows.hidden : '(沒有這個節點)',
       first: chipsOf('sdFirstLevelChips'),
+      second: chipsOf('sdSecondLevelChips'),
       runner: chipsOf('sdRunnerChips'),
       wrapRight: wrap ? Math.round(wrap.getBoundingClientRect().right) : null,
+      wrap2Right: wrap2 ? Math.round(wrap2.getBoundingClientRect().right) : null,
       conflictShown: vis(conflict),
       conflictText: conflict ? conflict.textContent.trim() : '(沒有這個節點)',
       blockText: rows ? rows.textContent : '',
@@ -2567,6 +2570,21 @@ console.log('\n── Runner 帳本（Session 詳情）──');
   check('🔴 進場那一筆 → 兩列都長出來', entered.shown, true);
   check('第一級那一列是共用模組的三顆（這一頁不自己寫清單）',
     entered.first.map((c) => c.value), ['locked', 'not_locked', 'never_reached']);
+  // ── 第二級那一列（2026-12-17，缺口 B）──
+  check('第二級那一列是共用模組的三顆（同一組值）',
+    entered.second.map((c) => c.value), ['locked', 'not_locked', 'never_reached']);
+  check('🔴 但不是同一組字 —— 兩列不得讀起來像同一題問了兩次',
+    entered.second.map((c) => c.label), ['又鎖了一段', '沒鎖', '沒走到第二級']);
+  checkTruthy(`🔴 第二級那 ${entered.second.length} 顆也都在容器裡（390px 下不得溢出）`,
+    entered.second.length > 0
+    && entered.second.filter((c) => c.right > entered.wrap2Right + 1).length === 0);
+  check('🔴 它排在第一級與 runner 之間（紀錄的時間順序）',
+    [entered.first[0].top < entered.second[0].top,
+      entered.second[0].top < entered.runner[0].top], [true, true]);
+  check('🔴 三列一樣都沒有預設值（沒答的時候一顆都不是選中的）',
+    entered.second.filter((c) => c.picked), []);
+  check('🔴 問的是鎖了沒，不是鎖了幾成 —— 整塊不得出現百分比或口數',
+    /%|％|75|25|10 ?%|口|張|手數/.test(entered.blockText), false);
   check('runner 那一列是共用模組的五顆（順序＝越來越是他自己的手）',
     entered.runner.map((c) => c.value),
     ['structure_failed', 'trailed_out', 'cut_early', 'still_running', 'no_runner']);
@@ -2609,6 +2627,8 @@ console.log('\n── Runner 帳本（Session 詳情）──');
     return {
       hasFirst: 'firstLevelLock' in rec,
       firstLevelLock: rec.firstLevelLock === undefined ? '(沒有這一欄)' : rec.firstLevelLock,
+      hasSecond: 'secondLevelLock' in rec,
+      secondLevelLock: rec.secondLevelLock === undefined ? '(沒有這一欄)' : rec.secondLevelLock,
       hasRunner: 'runnerOutcome' in rec,
       runnerOutcome: rec.runnerOutcome === undefined ? '(沒有這一欄)' : rec.runnerOutcome,
       tradeResult: rec.tradeResult,
@@ -2635,6 +2655,47 @@ console.log('\n── Runner 帳本（Session 詳情）──');
   const afterUndo = await stored(TS_IN);
   check('🔴 再點同一顆 ＝ 取消 → 那一欄被刪掉（不是存一個 null）',
     [afterUndo.hasFirst, afterUndo.firstLevelLock], [false, '(沒有這一欄)']);
+
+  // ── 第二級：寫入、取消、以及兩級之間的幾何矛盾（2026-12-17，缺口 B）──
+  // 🔴 成對的兩半：**寫得進去**（晶片真的接上第三欄），而且**取消之後真的
+  //    不見**（不是留一個 null）。只驗其中一半的話，把第三欄接到 runner 那
+  //    一組值上也會全綠 —— 鏡射那兩條三元鏈的 else 分支正是這樣。
+  check('前提：第二級那顆晶片真的點得到', await tap('secondLevelLock', 'locked'), true);
+  const afterSecond = await stored(TS_IN);
+  // ⚠️ 第一級在上面那條「取消」斷言之後是**沒有這一欄**的狀態 —— 所以這裡
+  //    順便驗到了更強的一件事：寫第二級不會把第一級復活。
+  check('🔴 第二級寫進自己那一欄（不碰第一級、也不寫進 runner）',
+    [afterSecond.secondLevelLock, afterSecond.firstLevelLock, afterSecond.hasRunner],
+    ['locked', '(沒有這一欄)', false]);
+  await tap('secondLevelLock', 'locked');
+  const afterSecondUndo = await stored(TS_IN);
+  check('🔴 再點同一顆 ＝ 取消 → 那一欄被刪掉（不是存一個 null）',
+    [afterSecondUndo.hasSecond, afterSecondUndo.secondLevelLock],
+    [false, '(沒有這一欄)']);
+
+  // 🔴 幾何矛盾：第二級在第一級之外，所以「沒走到第一級」＋第二級有答案
+  //    不可能同時成立。這一條也驗了衝突行**當場**重繪（不必重開詳情）。
+  await tap('firstLevelLock', 'never_reached');
+  await tap('secondLevelLock', 'locked');
+  const lvlConflict = await rl.evaluate(() => {
+    const c = document.getElementById('sdRunnerConflict');
+    return { shown: !c.hidden, text: c.textContent.trim() };
+  });
+  check('🔴 沒走到第一級卻在第二級有答案 → 衝突行當場出現', lvlConflict.shown, true);
+  checkTruthy(`🔴 而且說的是這個矛盾，不是「還在跑」那一句（實際：${lvlConflict.text}）`,
+    /第二級在第一級之外/.test(lvlConflict.text));
+  check('🔴 衝突只說發生了什麼，不說誰錯',
+    /應該|建議|錯|違規|失誤/.test(lvlConflict.text), false);
+  // 🔴 反面：第一級沒鎖、第二級鎖了是**說得通**的回報，不得被擋成矛盾。
+  await tap('firstLevelLock', 'not_locked');
+  const lvlOk = await rl.evaluate(() => !document.getElementById('sdRunnerConflict').hidden);
+  check('🔴 第一級沒鎖 + 第二級鎖了 → 不是衝突（價格兩級都走過）', lvlOk, false);
+  // 收乾淨：把這一段塞進去的兩欄取消掉，後面那幾條吃的是原本的 fixture。
+  await tap('firstLevelLock', 'not_locked');
+  await tap('secondLevelLock', 'locked');
+  const cleaned = await stored(TS_IN);
+  check('前提：這一段自己收乾淨了（後面幾條吃的是原本的 fixture）',
+    [cleaned.hasFirst, cleaned.hasSecond], [false, false]);
 
   // ── 衝突：還在跑 + 已經結束 ──
   await tap('runnerOutcome', 'still_running');

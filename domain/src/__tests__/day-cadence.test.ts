@@ -411,6 +411,20 @@ describe('resolveDayCadence — fresh 的那一句不得否認已經存在的紀
     expect(trailed.contextZh).not.toContain('runner');
   });
 
+  it('🔴 兩個鎖利欄位完全不影響日界節奏（2026-12-17，缺口 B）', () => {
+    // 它們說的是「已經下桌的那部分怎麼處理」，不是 runner 在哪裡。
+    // 讓它們影響節奏，等於讓幾小時後的回填回頭改變快訊的行為。
+    const plain = resolveDayCadence([win()], MORNING_ET);
+    for (const lock of ['locked', 'not_locked', 'never_reached'] as const) {
+      for (const field of ['firstLevelLock', 'secondLevelLock'] as const) {
+        const out = resolveDayCadence(
+          [{ ...win(), [field]: lock }] as never, MORNING_ET,
+        );
+        expect([out.state, out.contextZh]).toEqual([plain.state, plain.contextZh]);
+      }
+    }
+  });
+
   it('🔴 五個 runner 結局裡，只有兩個會換掉狀態', () => {
     const states = (['structure_failed', 'trailed_out', 'cut_early',
       'still_running', 'no_runner'] as const)

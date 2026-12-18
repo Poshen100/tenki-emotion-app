@@ -3208,7 +3208,7 @@ a.lab-wide{text-decoration:none}
     <!-- 決策收束判定的唯一來源。⚠️ 必須排在下面那個 inline script 之前 ——
          那支在**頂層**就讀 window.TENKI_OUTCOME（OUTCOME_STORE_KEY_V6 / isDisciplinedV6），
          放到頁尾跟其他 script 一起載會來不及。絕對路徑：本頁同時掛在 /v3/ 與 /preview/v6/。 -->
-    <script src="/preview/decision-outcome.js?v=do24"></script>
+    <script src="/preview/decision-outcome.js?v=do25"></script>
     <script src="/preview/usage-summary.js?v=us3"></script>
     <!-- Datum Glyphs：圖示的單一來源。本頁的圖示一律是 `data-datum` 佔位，
          由下面 ICON_SVG 旁的 hydrate() 填 —— 不要再把 path 抄進 HTML。 -->
@@ -3905,14 +3905,18 @@ a.lab-wide{text-decoration:none}
              現在存的每一欄都停在進場：`outcomeTag` 問有沒有做出判定、
              `tradeResult` 問怎麼結束，而中間那一段（第一級鎖 ~75%、留 runner、
              不主動平倉直到結構失效）紀錄上完全看不出來。
-             🔴 **兩個窄事實，各一下點完，而且都可以不答。** 沒答就是整個欄位
+             🔴 **三個窄事實，各一下點完，而且都可以不答。** 沒答就是整個欄位
                 不存在 —— 不是 null、不是預設值。沒填**不是壞紀錄**
                 （`docs/DECISION-RECORD-LOOP.md` §4 原則 4）。
              🔴 不得聚合成任何分數／比率／連續天數。「對齊率 100%」那一格
-                退場過一次（方法論 §10 第 7 項），不得從這裡回來。 -->
+                退場過一次（方法論 §10 第 7 項），不得從這裡回來。
+             🔴 第二級那一列 2026-12-17 補上（缺口 B）。**問的是鎖了沒，不是鎖了幾成**
+                —— 一收百分比就會有人把它們加總成部位報表，而那是券商的工作。 -->
         <div class="sd-entry-time" id="sdRunnerRows" hidden>
           <div class="sd-backfill-q">第一級鎖了嗎？<span class="sd-backfill-note">（沒答也可以）</span></div>
           <div class="sd-backfill-chips" id="sdFirstLevelChips"></div>
+          <div class="sd-backfill-q" style="margin-top:10px">第二級呢？<span class="sd-backfill-note">（沒答也可以）</span></div>
+          <div class="sd-backfill-chips" id="sdSecondLevelChips"></div>
           <div class="sd-backfill-q" style="margin-top:10px">runner 最後怎麼了？<span class="sd-backfill-note">（沒答也可以）</span></div>
           <div class="sd-backfill-chips sd-chips-2col" id="sdRunnerChips"></div>
           <!-- 兩個來源不一致就**說出來**，不挑一邊（CLAUDE.md：不取平均）。 -->
@@ -8179,7 +8183,10 @@ function renderFbdConfirmation(rec){
  * `outcomeTag`。只有真的進場的那一筆有 runner 可言。
  * 🔴 再點同一顆 ＝ 取消回報 → 那一欄被**刪掉**（回到「沒答」），
  * 不是回到某個預設值。判準在 `runnerLedgerPatch()`，寫入在這裡。
- * 🔴 衝突不挑一邊：「還在跑」碰上已結束的紀錄就把那句話說出來。
+ * 🔴 衝突不挑一邊：「還在跑」碰上已結束的紀錄就把那句話說出來；
+ * 兩級之間的幾何矛盾（沒走到第一級卻在第二級有答案）也一樣。
+ * ⚠️ 這一頁**不自己判**哪一句優先 —— `runnerLedgerConflict()` 回一個代碼，
+ * 文案走 `RUNNER_LEDGER_CONFLICT_ZH`。所以新增一種衝突不必改這一頁。
  *
  * @param {Object} rec store 裡的那一筆
  */
@@ -8193,6 +8200,7 @@ function renderRunnerLedger(rec){
 
   [
     { field: 'firstLevelLock', chips: OUT.FIRST_LEVEL_CHIPS, wrap: 'sdFirstLevelChips' },
+    { field: 'secondLevelLock', chips: OUT.SECOND_LEVEL_CHIPS, wrap: 'sdSecondLevelChips' },
     { field: 'runnerOutcome', chips: OUT.RUNNER_OUTCOME_CHIPS, wrap: 'sdRunnerChips' },
   ].forEach(def => {
     const wrap = document.getElementById(def.wrap);
