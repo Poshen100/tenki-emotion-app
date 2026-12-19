@@ -57,6 +57,31 @@
  * hint, or styling one as expected would make TENKI answer the question it asked
  * him, which the compliance boundary at the top of this file forbids.
  */
+/**
+ * How each value is **named on screen** (founder 2026-12-19
+ * 「確認晶片的命名統一」). The labels themselves live in the preview mirror
+ * (`apps/preview/decision-outcome.js`), because this layer has no copy — but
+ * the rule that generates them belongs next to the values:
+ *
+ * > A term the **method** names keeps the method's own words, verbatim and in
+ * > full. A thing the method does not name is written in Chinese.
+ *
+ * - `acceptance` → `Acceptance`
+ * - `non_acceptance_protocol` → `Non-Acceptance Protocol`
+ * - `not_yet_seen` → 「還沒看到」 — neither confirmation was seen, and the
+ *   method gives that state no name of its own.
+ *
+ * The rule is founder 2026-12-15's reasoning about the waiting mark, applied
+ * to all three: `Acceptance` stayed English because 「它是方法裡的專有名詞」.
+ * The second chip had carried his **Chinese gloss** instead
+ * (§3.1's table, and his own `Non-Acceptance Protocol（非接受確認機制）`) —
+ * a gloss is not a name, so the row spoke two languages at once.
+ *
+ * ⛔ Never shorten it to `Non-Acceptance` to fit a layout. He writes all three
+ * words every time; abbreviating renames his method, which is the same red line
+ * as paraphrasing it into plain Chinese. If a surface cannot fit the term, the
+ * surface gives way — measured 2026-12-19, none has to.
+ */
 export const FBD_CONFIRMATIONS = [
   'acceptance',
   'non_acceptance_protocol',

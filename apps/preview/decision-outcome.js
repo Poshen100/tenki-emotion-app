@@ -1372,6 +1372,31 @@
    *    改寫等於 TENKI 在定義這個方法（那會變成教學與建議），
    *    照抄等於讀回他的話。
    *
+   * 🔴 **命名規則（founder 2026-12-19「確認晶片的命名統一」）：**
+   *    方法裡的**專有名詞一律用原文**，不是專有名詞的用中文。
+   *    - `acceptance` → `Acceptance`
+   *    - `non_acceptance_protocol` → `Non-Acceptance Protocol`
+   *    - `not_yet_seen` → 「還沒看到」（兩種確認都沒看到，方法沒給它名字）
+   *
+   *    這條規則不是這一輪發明的，是 founder 2026-12-15 裁決標記字樣時
+   *    講的理由（`v6/index.html` 的 `MANCINI_FBD`：留 `Acceptance` 而不是
+   *    「等到了」，因為「它是方法裡的專有名詞」）。第一顆一直照這條走，
+   *    第二顆之前放的是**他的中文對照**（「非接受確認」，方法論 §3.1 表格
+   *    與他原文的 `Non-Acceptance Protocol（非接受確認機制）`）——
+   *    對照不是名字，所以兩顆在同一列上講的是兩種語言。
+   *
+   * ⚠️ **不得因為版面塞不下就把名字改短。** `Non-Acceptance` 不是他的詞
+   *    （他每一次都寫完整三個字），縮寫等於 TENKI 替他的方法重新命名。
+   *
+   * 📏 **而它根本沒有塞不下。** `.wj-confirm .tp-chip` 寫的是 `flex:1 1 0`，
+   *    看起來像「硬切三等分、不看字」，但 `.tp-chip` **沒有** `min-width:0`
+   *    （同檔 `.wj-btn` 有，而那正是它註解裡那次靜默溢出的原因），
+   *    所以 flex 的自動最小尺寸把每顆撐在自己的 `nowrap` 字寬上。
+   *    實測改字之後 320／360／375／390／430 五個寬度**全部一排、零溢出**，
+   *    晶片寬 70/140/64 → 122/140/122。這一輪因此**沒有動任何 CSS**。
+   *    ⚠️ 320px 是剛好打平（min-content 286 ＝ 容器 286），零餘裕；
+   *    360px 以上有 40px 以上。320 本來就不在這個 app 的版面範圍內。
+   *
    * 🔴 **三顆都不得上語意色。**「還沒看到」不是失敗狀態 ——
    *    配「不成立·我不做」正是方法論 §7 step 7（無觸發 → 不交易），
    *    那是這個系統做對的樣子。把它染成警告色就是替他打分，
@@ -1383,7 +1408,7 @@
    */
   var FBD_CONFIRMATION_CHIPS = [
     { value: 'acceptance', label: 'Acceptance' },
-    { value: 'non_acceptance_protocol', label: '非接受確認' },
+    { value: 'non_acceptance_protocol', label: 'Non-Acceptance Protocol' },
     { value: 'not_yet_seen', label: '還沒看到' },
   ];
 

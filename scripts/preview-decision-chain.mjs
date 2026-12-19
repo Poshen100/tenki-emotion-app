@@ -723,10 +723,65 @@ widthSweep.forEach((m) => {
     m.textW <= m.client);
   check(`🔴 ${m.w}px：三顆確認晶片沒有溢出自己的框`, m.chipOverflow, false);
 });
+// 🔴 **晶片要掃到 320px，錨點那一行不用。** 兩者的失敗形狀不同：錨點是
+//    nowrap + ellipsis（靜默吃尾巴，地板 ~346px，320 本來就超出範圍），
+//    晶片是 flex row（溢出會把最後一顆切掉）。上面那個掃描因此只到 360。
+// 📏 2026-12-19 量到的事實，也是「不縮寫方法論原文」這個決定的依據：
+//    `.wj-confirm .tp-chip` 寫 `flex:1 1 0` 看起來像硬切三等分，但
+//    `.tp-chip` **沒有** `min-width:0`，所以 flex 的自動最小尺寸把每顆撐在
+//    自己的 nowrap 字寬上 —— `Non-Acceptance Protocol`（129.9px）照樣排得下。
+//    ⚠️ 第一次量錯過一次：量的是佔位字元 `'x'` 的晶片，得到 91/91/91，
+//       於是以為塞不下。**量的必須是真的字。**
+{
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.waitForTimeout(150);
+  const narrowChips = await page.evaluate(() => {
+    const wrap = document.getElementById('wjConfirm');
+    const chips = [...wrap.querySelectorAll('.tp-chip')];
+    if (chips.length === 0) return { measured: false };
+    const rows = new Set(chips.map((c) => Math.round(c.getBoundingClientRect().top)));
+    return {
+      measured: true,
+      wrapW: Math.round(wrap.getBoundingClientRect().width),
+      viewW: document.documentElement.clientWidth,
+      chipW: chips.map((c) => Math.round(c.getBoundingClientRect().width)),
+      overflow: chips.map((c) => c.scrollWidth > c.clientWidth),
+      rows: rows.size,
+      // 🔴 **量的是視窗右緣，不是容器右緣。** 反向驗證（過長標籤）量到
+      //    「容器 463 / 視窗 320」—— 晶片把容器本身撐寬了，於是拿容器當尺的
+      //    版本永遠不會紅：被量的東西自己會移動那把尺。
+      //    （CLAUDE.md「把閘門量在證據來源以外的地方」的同一種形狀。）
+      past: chips.some((c) => Math.round(c.getBoundingClientRect().right)
+        > document.documentElement.clientWidth + 1),
+    };
+  });
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.waitForTimeout(120);
+  // 🔴 量不到 ＝ 失敗。空陣列配一句好消息是本檔開頭記過的坑。
+  checkTruthy('320px：量到了三顆確認晶片', narrowChips.measured);
+  if (narrowChips.measured) {
+    check(`🔴 320px：沒有一顆溢出自己的框（寬 ${narrowChips.chipW.join('/')}`
+      + ` / 容器 ${narrowChips.wrapW} / 視窗 ${narrowChips.viewW}）`,
+    narrowChips.overflow, [false, false, false]);
+    check('🔴 320px：也沒有一顆被推到視窗右緣之外', narrowChips.past, false);
+    // 🔴 容器自己也不准撐破視窗 —— 容器一旦跟著晶片長寬，上面那條就瞎了。
+    checkTruthy(`🔴 320px：那一列本身沒有撐破視窗（${narrowChips.wrapW} ≤ ${narrowChips.viewW}）`,
+      narrowChips.wrapW <= narrowChips.viewW);
+    check(`🔴 320px：三顆仍然排成一排（排數 ${narrowChips.rows}）`, narrowChips.rows, 1);
+  }
+}
+
 check('三顆確認晶片', cf.chips.map((c) => c.v),
   ['acceptance', 'non_acceptance_protocol', 'not_yet_seen']);
+// 🔴 **命名規則**（founder 2026-12-19「確認晶片的命名統一」）：方法裡的
+//    專有名詞用原文，不是專有名詞的用中文。第二顆以前放的是他的中文對照
+//    （「非接受確認」），對照不是名字 —— 同一列上因此講了兩種語言。
+// ⚠️ 連在一起的那兩條（下面）才是守得住的形狀：只釘字串，`Non-Acceptance`
+//    這種縮寫照樣會過；縮寫是 TENKI 替他的方法重新命名，不是排版問題。
 check('用的是他自己方法論的詞，不是改寫的白話', cf.chips.map((c) => c.t),
-  ['Acceptance', '非接受確認', '還沒看到']);
+  ['Acceptance', 'Non-Acceptance Protocol', '還沒看到']);
+check('🔴 第二顆是方法論的完整原文，不是縮寫、也不是中文對照',
+  cf.chips[1] ? cf.chips[1].t : null, 'Non-Acceptance Protocol');
 check('🔴 一開始三顆都沒選（沒答就是沒答，不預選一個）',
   cf.chips.map((c) => c.picked), [false, false, false]);
 cf.chips.forEach((c) => {
@@ -3976,14 +4031,17 @@ console.log('\n── 刀 1b：略過也記一筆（不污染）──');
   // 🔴 上一輪剛記過：`text-overflow:ellipsis` 從**尾巴**吃起，而尾巴正是
   //    最要緊的那一半。這一行用 flex-wrap 換行而不是截斷，所以守的是
   //    「scrollWidth 沒有超過 clientWidth」。
-  // ⚠️ fixture 必須是**最長形**：「判定不成立 · 未進場 · 非接受確認」＋「…」。
+  // ⚠️ fixture 必須是**最長形**：「判定不成立 · 未進場 · Non-Acceptance Protocol」＋「…」。
+  //    2026-12-19 這一行變長了 11 個字元（中文對照 → 方法論原文）—— 最長形
+  //    的定義跟著字走，不是跟著上一輪的字串走。
   await page.setViewportSize({ width: 320, height: 700 });
   const narrow = await surfaceWithPrior([
     rec({ ts: newerTs, outcomeTag: 'judged_stood_down', fbdConfirmation: 'non_acceptance_protocol' }),
     rec({ ts: olderTs, fbdConfirmation: 'acceptance' }),
   ]);
   check('320px 最長形仍然印得出最近那一筆', narrow.time, clockOf(newerTs));
-  check('320px 最長形的字沒有被改短', narrow.what, '判定不成立 · 未進場 · 非接受確認');
+  check('320px 最長形的字沒有被改短', narrow.what,
+    '判定不成立 · 未進場 · Non-Acceptance Protocol');
   checkTruthy(`🔴 320px 最長形不得截斷（scrollW ${narrow.scrollW} / clientW ${narrow.clientW}）`,
     narrow.clientW > 0 && narrow.scrollW <= narrow.clientW);
   await page.setViewportSize({ width: 390, height: 700 });
